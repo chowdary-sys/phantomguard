@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+storage/*.db
+storage/*.db-*
+storage/.pg_secret
+storage/*.log
+uploads/*
+!uploads/.gitkeep
+!storage/.gitkeep
+backend/data/feedback_corpus.csv
+.venv/
+
+server.log
+.vercel/

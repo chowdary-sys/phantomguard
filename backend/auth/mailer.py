@@ -1,0 +1,126 @@
+"""
+PhantomGuard - OTP email delivery.
+
+Configured entirely through environment variables so no credentials live in the
+repository:
+
+    PG_SMTP_HOST      smtp.gmail.com
+    PG_SMTP_PORT      587            (587 = STARTTLS, 465 = implicit TLS)
+    PG_SMTP_USER      you@gmail.com
+    PG_SMTP_PASS      an app-specific password, never your account password
+    PG_SMTP_FROM      "PhantomGuard <you@gmail.com>"   (defaults to PG_SMTP_USER)
+    PG_SMTP_TLS       1 to force STARTTLS (default when port is 587)
+
+When SMTP is not configured the mailer falls back to DEV MODE: the code is
+printed to the server console so the system is usable immediately. Dev mode is
+reported honestly in every response so nobody mistakes it for real delivery.
+"""
+from __future__ import annotations
+
+import os
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+
+def is_configured() -> bool:
+    return bool(os.environ.get("PG_SMTP_HOST") and os.environ.get("PG_SMTP_USER")
+                and os.environ.get("PG_SMTP_PASS"))
+
+
+def config_summary() -> dict:
+    return {
+        "configured": is_configured(),
+        "host": os.environ.get("PG_SMTP_HOST") or None,
+        "port": int(os.environ.get("PG_SMTP_PORT", "587")),
+        "from": os.environ.get("PG_SMTP_FROM") or os.environ.get("PG_SMTP_USER") or None,
+        "mode": "smtp" if is_configured() else "dev-console",
+    }
+
+
+def _body(code: str, ttl_minutes: int) -> tuple[str, str]:
+    text = f"""Your PhantomGuard sign-in code is:
+
+    {code}
+
+It expires in {ttl_minutes} minutes and can only be used once.
+
+If you did not try to sign in, you can ignore this email — nobody can access
+your account without this code. PhantomGuard will never ask you for this code
+by phone, chat or reply.
+"""
+    html = f"""<!doctype html><html><body style="margin:0;padding:0;background:#05070f;
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+  <div style="max-width:480px;margin:40px auto;background:#0c1222;border:1px solid #1e2a4a;
+    border-radius:18px;padding:36px;color:#e8eeff">
+    <div style="font-size:13px;letter-spacing:.14em;color:#31e6ff;font-weight:700">
+      PHANTOMGUARD</div>
+    <h1 style="font-size:22px;margin:14px 0 8px;font-weight:700">Your sign-in code</h1>
+    <p style="color:#93a1c4;font-size:14px;line-height:1.6;margin:0 0 26px">
+      Enter this code to sign in. It expires in {ttl_minutes} minutes and works once.</p>
+    <div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:38px;
+      font-weight:800;letter-spacing:.24em;text-align:center;padding:22px;
+      background:#070b16;border:1px solid #1e2a4a;border-radius:14px;color:#31e6ff">
+      {code}</div>
+    <p style="color:#5f6d90;font-size:12px;line-height:1.65;margin:26px 0 0">
+      If you did not try to sign in, ignore this email — nobody can reach your account
+      without this code. PhantomGuard will never ask you for it by phone, chat or reply.</p>
+  </div></body></html>"""
+    return text, html
+
+
+def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
+    """Deliver a one-time code. Returns {'delivered': bool, 'mode': str, ...}."""
+    ttl_minutes = max(1, ttl_seconds // 60)
+
+    if not is_configured():
+        print("\n" + "=" * 58)
+        print("  PhantomGuard — SIGN-IN CODE (dev mode, SMTP not configured)")
+        print(f"  to:   {to_email}")
+        print(f"  code: {code}")
+        print(f"  valid for {ttl_minutes} minutes")
+        print("=" * 58 + "\n", flush=True)
+        return {"delivered": False, "mode": "dev-console",
+                "note": "SMTP is not configured — the code was printed to the "
+                        "server console. Set PG_SMTP_* to send real email."}
+
+    host = os.environ["PG_SMTP_HOST"]
+    port = int(os.environ.get("PG_SMTP_PORT", "587"))
+    user = os.environ["PG_SMTP_USER"]
+    password = os.environ["PG_SMTP_PASS"]
+    sender = os.environ.get("PG_SMTP_FROM") or user
+
+    text, html = _body(code, ttl_minutes)
+    msg = EmailMessage()
+    msg["Subject"] = f"{code} is your PhantomGuard sign-in code"
+    msg["From"] = sender
+    msg["To"] = to_email
+    msg.set_content(text)
+    msg.add_alternative(html, subtype="html")
+
+    ctx = ssl.create_default_context()
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, context=ctx, timeout=25) as s:
+                s.login(user, password)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=25) as s:
+                s.ehlo()
+                if os.environ.get("PG_SMTP_TLS", "1") != "0":
+                    s.starttls(context=ctx)
+                    s.ehlo()
+                s.login(user, password)
+                s.send_message(msg)
+        return {"delivered": True, "mode": "smtp"}
+    except Exception as exc:
+        # Never leak SMTP credentials or internals to the browser.
+        print(f"[mailer] SMTP delivery failed: {exc}", flush=True)
+        print("\n" + "=" * 58)
+        print("  PhantomGuard — SIGN-IN CODE (SMTP failed, console fallback)")
+        print(f"  to:   {to_email}")
+        print(f"  code: {code}")
+        print("=" * 58 + "\n", flush=True)
+        return {"delivered": False, "mode": "smtp-failed",
+                "note": "Email delivery failed — the code was printed to the "
+                        "server console. Check the PG_SMTP_* settings."}

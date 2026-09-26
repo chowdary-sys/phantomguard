@@ -1,0 +1,25 @@
+# --- core (required) ------------------------------------------------------
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+numpy>=1.24
+pandas>=2.0
+scikit-learn>=1.3
+joblib>=1.3
+Pillow>=10.0
+cryptography>=42.0            # encrypts stored API keys and the IMAP password
+
+# --- detection engines (strongly recommended) -----------------------------
+opencv-python-headless>=4.8     # video frame extraction + face detection
+librosa>=0.10                   # robust audio loading & DSP
+soundfile>=0.12                 # audio I/O backend
+
+# --- neural models (optional, big; enables BERT / wav2vec2 / ViT engines) --
+torch>=2.0
+transformers>=4.38
+
+# --- speech transcription (optional, enables call-content analysis) --------
+faster-whisper>=1.0
+
+# --- monitoring extras (optional) -----------------------------------------
+pyperclip>=1.8                  # clipboard watcher (Windows/macOS/Linux)

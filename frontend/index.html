@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhantomGuard — Social Engineering Defense Platform</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<!-- ==================================================================== -->
+<!-- GATE — public landing + sign in                                       -->
+<!-- ==================================================================== -->
+<div id="gate" hidden>
+  <canvas id="gate-canvas"></canvas>
+
+  <div class="gate-inner">
+    <div class="gate-left">
+      <div class="brand big">
+        <div class="brand-mark"><span></span></div>
+        <div class="brand-text">
+          <strong>PHANTOM<em>GUARD</em></strong>
+          <small>Social Engineering Defense</small>
+        </div>
+      </div>
+
+      <div class="hero-badge"><span class="pulse-dot"></span> 24/7 on-device protection</div>
+
+      <h1>See the scam<br><span class="grad">before it sees you.</span></h1>
+
+      <p class="gate-lede">PhantomGuard reads the <b>text</b> you receive, listens to the
+        <b>voice</b> that calls you and watches the <b>face</b> on your screen — then fuses
+        all three into one Social&nbsp;Engineering&nbsp;Probability&nbsp;Score.</p>
+
+      <div class="gate-layers">
+        <div class="gl"><span class="gl-ico">✉️</span>
+          <div><strong>Text</strong><small id="gl-text">manipulation + phishing</small></div></div>
+        <div class="gl"><span class="gl-ico">🎙️</span>
+          <div><strong>Voice</strong><small id="gl-voice">cloned & synthetic speech</small></div></div>
+        <div class="gl"><span class="gl-ico">🎬</span>
+          <div><strong>Video</strong><small id="gl-video">deepfake & morphed faces</small></div></div>
+      </div>
+
+      <div class="gate-trust">
+        <span>🔒 Everything analysed on your device</span>
+        <span>🚫 Nothing uploaded, ever</span>
+        <span>🧠 Learns from your own verdicts</span>
+      </div>
+    </div>
+
+    <!-- ---------------- auth panel ---------------- -->
+    <div class="gate-right">
+      <div class="auth-card" id="auth-card">
+
+        <!-- step 1: email -->
+        <div class="auth-step" data-step="email">
+          <h2>Get protected</h2>
+          <p class="muted">Enter your email and we'll send you a one-time code.
+             No password to remember, none to leak.</p>
+          <label class="field">
+            <span>Email address</span>
+            <input type="email" id="auth-email" placeholder="you@example.com"
+                   autocomplete="email" inputmode="email" spellcheck="false">
+          </label>
+          <button class="btn primary block" id="btn-send-code">Send me a code</button>
+          <div class="auth-note" id="auth-mode-note"></div>
+        </div>
+
+        <!-- step 2: code -->
+        <div class="auth-step" data-step="code" hidden>
+          <button class="auth-back" id="auth-back">← change email</button>
+          <h2>Check your email</h2>
+          <p class="muted">We sent a 6-digit code to <b id="auth-sent-to"></b>.
+            It expires in <span id="auth-ttl">10</span> minutes.</p>
+          <div class="otp-row" id="otp-row">
+            <input inputmode="numeric" maxlength="1" aria-label="digit 1">
+            <input inputmode="numeric" maxlength="1" aria-label="digit 2">
+            <input inputmode="numeric" maxlength="1" aria-label="digit 3">
+            <input inputmode="numeric" maxlength="1" aria-label="digit 4">
+            <input inputmode="numeric" maxlength="1" aria-label="digit 5">
+            <input inputmode="numeric" maxlength="1" aria-label="digit 6">
+          </div>
+          <button class="btn primary block" id="btn-verify">Verify and sign in</button>
+          <div class="auth-foot">
+            <button class="linkish" id="btn-resend" disabled>Resend code</button>
+          </div>
+          <div class="dev-code" id="dev-code" hidden></div>
+        </div>
+
+        <!-- step 3: working -->
+        <div class="auth-step" data-step="busy" hidden>
+          <div class="loading"><div class="spinner"></div><div id="auth-busy-text">Working…</div></div>
+        </div>
+
+        <div class="auth-error" id="auth-error" hidden></div>
+      </div>
+
+      <div class="gate-metrics" id="gate-metrics"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================================================================== -->
+<!-- CONSENT                                                               -->
+<!-- ==================================================================== -->
+<div id="consent" hidden>
+  <div class="consent-wrap">
+    <div class="consent-head">
+      <div class="brand-mark big"><span></span></div>
+      <h1>Your permission, your rules</h1>
+      <p id="consent-summary" class="muted"></p>
+    </div>
+
+    <div class="consent-items" id="consent-items"></div>
+
+    <div class="consent-rights">
+      <h3>What you always keep</h3>
+      <ul id="consent-rights"></ul>
+    </div>
+
+    <label class="consent-master">
+      <input type="checkbox" id="consent-accept">
+      <span>I understand what each option reads, and I turn on the ones I ticked above.</span>
+    </label>
+
+    <div class="consent-actions">
+      <button class="btn ghost" id="btn-consent-skip">Not now — just let me scan manually</button>
+      <button class="btn primary" id="btn-consent-grant" disabled>Turn on protection</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================================================================== -->
+<!-- APP                                                                   -->
+<!-- ==================================================================== -->
+<div id="shell" hidden>
+
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><span></span></div>
+      <div class="brand-text">
+        <strong>PHANTOM<em>GUARD</em></strong>
+        <small>Social Engineering Defense</small>
+      </div>
+    </div>
+
+    <nav id="nav">
+      <a data-route="portal" class="active"><i data-ico="shield"></i>My Protection</a>
+      <a data-route="scan"><i data-ico="scan"></i>Scan</a>
+      <a data-route="live"><i data-ico="pulse"></i>Live Monitor<span class="nav-dot" id="live-dot"></span></a>
+      <a data-route="history"><i data-ico="clock"></i>History</a>
+      <a data-route="analytics"><i data-ico="chart"></i>Analytics</a>
+      <a data-route="learning"><i data-ico="brain"></i>Learning</a>
+      <a data-route="settings"><i data-ico="cog"></i>Settings</a>
+    </nav>
+
+    <div class="shield-status" id="shield-status">
+      <div class="shield-ring"><div class="shield-core"></div></div>
+      <div class="shield-label">
+        <strong id="shield-state">Checking…</strong>
+        <small id="shield-sub">connecting to agent</small>
+      </div>
+    </div>
+
+    <div class="user-chip" id="user-chip">
+      <div class="avatar" id="user-avatar">?</div>
+      <div class="user-meta">
+        <strong id="user-name">—</strong>
+        <small id="user-email">—</small>
+      </div>
+      <button class="icon-btn" id="btn-signout" title="Sign out">⏻</button>
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="engine-pill" id="engine-pill">engines: loading…</div>
+      <span>v3.0 · all analysis on-device</span>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="views">
+
+      <!-- ============ MY PROTECTION (user portal) ============ -->
+      <section class="view" data-view="portal">
+        <div class="portal-hero">
+          <canvas id="portal-canvas"></canvas>
+          <div class="portal-hero-inner">
+            <div class="portal-greet">
+              <h2 id="greet-title">Welcome back</h2>
+              <p id="greet-sub">Your protection status at a glance.</p>
+            </div>
+            <div class="portal-shield" id="portal-shield">
+              <div class="ps-ring"></div>
+              <div class="ps-text"><strong id="ps-state">—</strong><small id="ps-sub">—</small></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-4" id="portal-kpi"></div>
+
+        <div class="card dropall-card">
+          <h3>Check something</h3>
+          <p class="muted">Drop a message, screenshot, call recording or video clip —
+             PhantomGuard works out which layer it needs and runs it.</p>
+
+          <div class="dropall" id="dropall">
+            <div class="dropall-inner">
+              <div class="dropall-orbits"><span></span><span></span><span></span></div>
+              <div class="dropall-ico">🛡️</div>
+              <strong>Drop a file here</strong>
+              <small>image · video · audio · document — or click to browse</small>
+            </div>
+            <input type="file" accept="image/*,video/*,audio/*,.txt,.eml,.msg,.md,.html,.csv" hidden multiple>
+          </div>
+
+          <div class="or-line"><span>or paste a message</span></div>
+          <textarea id="portal-text" rows="5"
+            placeholder="Paste the suspicious email, SMS or chat message here…"></textarea>
+          <div class="row">
+            <div class="samples">
+              <span class="muted">Try:</span>
+              <button class="chip" data-sample="phish">phishing email</button>
+              <button class="chip" data-sample="sms">scam SMS</button>
+              <button class="chip" data-sample="ceo">CEO fraud</button>
+              <button class="chip" data-sample="safe">legitimate mail</button>
+            </div>
+            <button class="btn primary" id="btn-portal-scan">Check it</button>
+          </div>
+        </div>
+
+        <div id="portal-result"></div>
+
+        <div class="split">
+          <div class="card">
+            <h3>Your recent checks</h3>
+            <div id="portal-recent" class="scan-list"></div>
+          </div>
+          <div class="card">
+            <h3>Your 24/7 protection</h3>
+            <div id="portal-watchers" class="watcher-list"></div>
+            <div id="portal-consent-cta"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCAN ============ -->
+      <section class="view" data-view="scan" hidden>
+        <header class="view-head">
+          <div><h2>Scan</h2><p>Analyse a message, a call recording or a video — or all three as one incident.</p></div>
+        </header>
+
+        <div class="tabs" id="scan-tabs">
+          <button class="active" data-tab="text">Text</button>
+          <button data-tab="voice">Voice</button>
+          <button data-tab="video">Video</button>
+          <button data-tab="multi">Multi-modal</button>
+        </div>
+
+        <div class="tab-panel" data-panel="text">
+          <div class="card">
+            <h3>Message / email</h3>
+            <textarea id="in-text" rows="11" placeholder="Paste the suspicious email, SMS or chat message here…"></textarea>
+            <div class="row">
+              <div class="samples">
+                <span class="muted">Try:</span>
+                <button class="chip" data-sample="phish">phishing email</button>
+                <button class="chip" data-sample="sms">scam SMS</button>
+                <button class="chip" data-sample="ceo">CEO fraud</button>
+                <button class="chip" data-sample="safe">legitimate mail</button>
+              </div>
+              <button class="btn primary" id="btn-scan-text">Analyse text</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="voice" hidden>
+          <div class="card">
+            <h3>Call recording / voice note</h3>
+            <div class="drop" id="drop-voice">
+              <div class="drop-ico">🎙️</div>
+              <strong>Drop an audio file</strong>
+              <small>wav · mp3 · m4a · ogg · flac · opus — or click to browse</small>
+              <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.opus,.amr" hidden>
+            </div>
+            <label class="check"><input type="checkbox" id="opt-transcribe" checked>
+              Transcribe and run the spoken content through the text layer</label>
+            <button class="btn primary block" id="btn-scan-voice" disabled>Analyse audio</button>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="video" hidden>
+          <div class="card">
+            <h3>Video / image</h3>
+            <div class="drop" id="drop-video">
+              <div class="drop-ico">🎬</div>
+              <strong>Drop a video or image</strong>
+              <small>mp4 · mov · mkv · webm · jpg · png — or click to browse</small>
+              <input type="file" accept="video/*,image/*" hidden>
+            </div>
+            <button class="btn primary block" id="btn-scan-video" disabled>Analyse video</button>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="multi" hidden>
+          <div class="card">
+            <h3>Full incident — all three layers</h3>
+            <p class="muted">A targeted attack usually arrives on more than one channel. Supply whatever
+               you have; the fusion engine escalates when independent channels agree.</p>
+            <textarea id="in-multi-text" rows="5" placeholder="The message you received (optional)…"></textarea>
+            <div class="grid-2">
+              <div class="drop mini" id="drop-multi-audio">
+                <div class="drop-ico">🎙️</div><strong>Call audio</strong><small>optional</small>
+                <input type="file" accept="audio/*" hidden>
+              </div>
+              <div class="drop mini" id="drop-multi-video">
+                <div class="drop-ico">🎬</div><strong>Video clip</strong><small>optional</small>
+                <input type="file" accept="video/*,image/*" hidden>
+              </div>
+            </div>
+            <button class="btn primary block" id="btn-scan-multi">Run full SEPS analysis</button>
+          </div>
+        </div>
+
+        <div id="scan-result"></div>
+      </section>
+
+      <!-- ============ LIVE ============ -->
+      <section class="view" data-view="live" hidden>
+        <header class="view-head">
+          <div><h2>Live Monitor</h2><p>What the protection agent is watching right now.</p></div>
+          <div class="conn" id="conn-state"><span class="dot"></span><span>connecting</span></div>
+        </header>
+
+        <div class="split radar-split">
+          <div class="card radar-card">
+            <h3>Protection radar</h3>
+            <div id="radar-host" class="radar-host"></div>
+            <div class="radar-legend" id="radar-legend"></div>
+          </div>
+          <div class="card">
+            <h3>Watchers</h3>
+            <div id="watcher-list" class="watcher-list"></div>
+            <button class="btn small block" data-goto="settings">Configure watchers</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Live event stream</h3>
+          <div id="live-feed" class="feed"><div class="muted pad">Waiting for events…</div></div>
+        </div>
+      </section>
+
+      <!-- ============ HISTORY ============ -->
+      <section class="view" data-view="history" hidden>
+        <header class="view-head">
+          <div><h2>History</h2><p>Every scan on your account, and the verdicts you have confirmed.</p></div>
+          <div class="filters">
+            <select id="f-level"><option value="">All levels</option><option value="high">High risk</option>
+              <option value="medium">Suspicious</option><option value="low">Low risk</option></select>
+            <select id="f-source"><option value="">All sources</option><option value="manual">Manual</option>
+              <option value="clipboard">Clipboard</option><option value="folder">Folder</option>
+              <option value="email">Email</option></select>
+          </div>
+        </header>
+        <div class="card"><div id="history-list" class="scan-list"></div></div>
+      </section>
+
+      <!-- ============ ANALYTICS ============ -->
+      <section class="view" data-view="analytics" hidden>
+        <header class="view-head">
+          <div><h2>Analytics</h2><p>What is being detected, and how the system is performing.</p></div>
+        </header>
+        <div class="grid-4" id="an-kpi"></div>
+        <div class="card"><h3>Detections over the last 14 days</h3><div id="chart-daily" class="chart"></div></div>
+        <div class="split">
+          <div class="card"><h3>Top manipulation techniques</h3><div id="chart-tech" class="chart"></div></div>
+          <div class="card"><h3>By channel</h3><div id="chart-source" class="chart"></div></div>
+        </div>
+        <div class="card"><h3>Model performance</h3><div id="model-metrics" class="metric-grid"></div></div>
+      </section>
+
+      <!-- ============ LEARNING ============ -->
+      <section class="view" data-view="learning" hidden>
+        <header class="view-head">
+          <div><h2>Continuous Learning</h2><p>The system retrains on your confirmed verdicts. Nothing leaves this device.</p></div>
+          <button class="btn primary small" id="btn-learn">Run learning cycle now</button>
+        </header>
+        <div class="grid-4" id="learn-kpi"></div>
+        <div class="split">
+          <div class="card">
+            <h3>SEPS fusion weights</h3>
+            <p class="muted">Refit by logistic regression on incidents you confirmed.</p>
+            <div id="weights-view" class="weights"></div>
+            <div class="formula" id="formula"></div>
+          </div>
+          <div class="card">
+            <h3>How it improves</h3>
+            <ol class="steps">
+              <li><b>You confirm</b> a verdict on any scan — “this was a scam” or “this was fine”.</li>
+              <li><b>Text model retrains</b> with your samples oversampled, and is promoted only if it does not regress on a held-out split.</li>
+              <li><b>Fusion weights refit</b> so the channel that actually predicts scams for you gains influence.</li>
+              <li><b>Thresholds recalibrate</b> to the operating point that maximises F1, weighted toward recall.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="card"><h3>Training history</h3><div id="runs-list" class="runs"></div></div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section class="view" data-view="settings" hidden>
+        <header class="view-head">
+          <div><h2>Settings</h2><p>Each watcher is opt-in. Everything is processed and stored locally.</p></div>
+          <button class="btn primary small" id="btn-save-settings">Save &amp; apply</button>
+        </header>
+
+        <div class="card permission-card" id="permission-card"></div>
+
+        <div class="card" id="keys-card">
+          <div class="set-head"><h3>AI Assistant — your API keys</h3>
+            <span class="enc-badge" id="enc-badge"></span></div>
+          <p class="muted">The assistant runs on <b>your own</b> provider key. PhantomGuard
+             never ships a key and never proxies your requests — your key is encrypted on
+             this device and used only for your own conversations. Detection itself does
+             not need any of this; it is for the assistant only.</p>
+
+          <div id="keys-list" class="keys-list"></div>
+
+          <div class="key-form">
+            <div class="grid-2">
+              <label class="field"><span>Provider</span>
+                <select id="key-provider"></select></label>
+              <label class="field"><span>Model</span>
+                <input id="key-model" list="key-models" placeholder="default">
+                <datalist id="key-models"></datalist></label>
+            </div>
+            <label class="field"><span id="key-secret-label">API key</span>
+              <input type="password" id="key-secret" placeholder="paste your key"
+                     autocomplete="off" spellcheck="false"></label>
+            <div class="key-hint" id="key-hint"></div>
+            <div class="row">
+              <button class="btn small" id="btn-test-key">Test without saving</button>
+              <button class="btn primary small" id="btn-save-key">Verify &amp; save</button>
+            </div>
+            <div class="key-result" id="key-result" hidden></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="set-head"><h3>Clipboard Guard</h3>
+            <label class="switch"><input type="checkbox" id="w-clip"><span></span></label></div>
+          <p class="muted">Scans text the moment you copy it — catches a scam SMS at the exact moment you
+             copy it to ask someone about it.</p>
+          <label class="field"><span>Poll interval (seconds)</span>
+            <input type="number" id="w-clip-int" min="0.5" step="0.5" value="1.5"></label>
+        </div>
+
+        <div class="card">
+          <div class="set-head"><h3>Folder Guard</h3>
+            <label class="switch"><input type="checkbox" id="w-folder"><span></span></label></div>
+          <p class="muted">Watches folders for new files. Audio goes to the voice layer, video and images to
+             the deepfake layer, documents to the text layer.</p>
+          <label class="field"><span>Folders to watch (one per line)</span>
+            <textarea id="w-folder-paths" rows="3" placeholder="~/Downloads"></textarea></label>
+          <div class="grid-2">
+            <label class="field"><span>Poll interval (seconds)</span>
+              <input type="number" id="w-folder-int" min="1" step="1" value="5"></label>
+            <label class="field"><span>Max file size (MB)</span>
+              <input type="number" id="w-folder-max" min="1" step="10" value="120"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="set-head"><h3>Inbox Guard</h3>
+            <label class="switch"><input type="checkbox" id="w-email"><span></span></label></div>
+          <p class="muted">Polls an IMAP mailbox and scans new mail as it arrives. Credentials are stored only
+             in the local database on this machine. Use an app-specific password.</p>
+          <div class="grid-2">
+            <label class="field"><span>IMAP host</span><input id="w-email-host" placeholder="imap.gmail.com"></label>
+            <label class="field"><span>Port</span><input type="number" id="w-email-port" value="993"></label>
+            <label class="field"><span>Username</span><input id="w-email-user" placeholder="you@example.com"></label>
+            <label class="field"><span>App password</span><input type="password" id="w-email-pass" placeholder="••••••••"></label>
+            <label class="field"><span>Folder</span><input id="w-email-folder" value="INBOX"></label>
+            <label class="field"><span>Poll interval (seconds)</span><input type="number" id="w-email-int" value="120"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="set-head"><h3>Continuous learning</h3>
+            <label class="switch"><input type="checkbox" id="w-learn" checked><span></span></label></div>
+          <label class="field"><span>Retrain every (hours)</span>
+            <input type="number" id="w-learn-int" min="1" value="24"></label>
+          <div class="set-head" style="margin-top:18px"><h3>Desktop notifications</h3>
+            <label class="switch"><input type="checkbox" id="w-notify" checked><span></span></label></div>
+        </div>
+
+        <div class="card sys">
+          <h3>Account &amp; system</h3>
+          <div id="sys-info" class="metric-grid"></div>
+          <div class="danger-row">
+            <button class="btn small" id="btn-logout-all">Sign out everywhere</button>
+            <button class="btn small danger" id="btn-revoke">Revoke monitoring permission</button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div id="toast-host"></div>
+
+<div id="modal" hidden>
+  <div class="modal-backdrop"></div>
+  <div class="modal-body"><button class="modal-close">&times;</button><div id="modal-content"></div></div>
+</div>
+
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/scene.js"></script>
+<script src="/static/js/gauge.js"></script>
+<script src="/static/js/charts.js"></script>
+<script src="/static/js/render.js"></script>
+<script src="/static/js/auth.js"></script>
+<script src="/static/js/assistant.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
