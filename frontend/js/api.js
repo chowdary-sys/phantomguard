@@ -1,5 +1,7 @@
 /* PhantomGuard — API client (token-aware) */
 const API = (() => {
+  // Backend origin. '' = same origin (served by FastAPI); set in config.js when hosted separately.
+  const BASE = (window.PG_API_BASE || '').replace(/\/$/, '');
   const KEY = 'pg.token';
   let token = null;
   try { token = localStorage.getItem(KEY); } catch (_) { token = null; }
@@ -18,7 +20,7 @@ const API = (() => {
   }
 
   async function req(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: headers(opts.headers) });
+    const res = await fetch(BASE + path, { ...opts, headers: headers(opts.headers) });
     if (res.status === 401) {
       setToken(null);
       onUnauthorized.forEach((fn) => { try { fn(); } catch (_) {} });
@@ -131,7 +133,7 @@ const API = (() => {
 
     /** Streams server-sent events; calls onEvent for each one. */
     async assistantChat(body, onEvent) {
-      const res = await fetch('/api/assistant/chat', {
+      const res = await fetch(BASE + '/api/assistant/chat', {
         method: 'POST',
         headers: headers({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
@@ -168,9 +170,10 @@ const API = (() => {
       let ws = null, retry = 0, closed = false;
       const connect = () => {
         if (!token) { onState('dead'); return; }
-        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        const origin = BASE ? new URL(BASE) : location;
+        const proto = origin.protocol === 'https:' ? 'wss' : 'ws';
         ws = new WebSocket(
-          `${proto}://${location.host}/api/live?token=${encodeURIComponent(token)}`
+          `${proto}://${origin.host}/api/live?token=${encodeURIComponent(token)}`
         );
         ws.onopen = () => { retry = 0; onState('live'); };
         ws.onmessage = (e) => { try { onEvent(JSON.parse(e.data)); } catch (_) {} };

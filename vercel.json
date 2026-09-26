@@ -1,0 +1,5 @@
+{
+  "buildCommand": "echo \"window.PG_API_BASE='https://phantomguard-sais.onrender.com';\" > frontend/config.js",
+  "outputDirectory": "frontend",
+  "rewrites": [{ "source": "/static/:path*", "destination": "/:path*" }]
+}
