@@ -1,14 +1,14 @@
-/* PhantomGuard — result rendering */
+/* PhantomGuard - result rendering */
 
 const Render = (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const MOD_ICON = { text: '✉️', voice: '🎙️', video: '🎬' };
+  const MOD_ICON = { text: 'TXT', voice: 'AUD', video: 'VID' };
   const MOD_COLOR = {
-    text: 'linear-gradient(90deg,#31e6ff,#5ad0ff)',
-    voice: 'linear-gradient(90deg,#8b6bff,#b79cff)',
-    video: 'linear-gradient(90deg,#ff5fa8,#ff9ac6)',
+    text: '#176f70',
+    voice: '#405461',
+    video: '#687981',
   };
 
   function timeAgo(ts) {
@@ -46,7 +46,7 @@ const Render = (() => {
           <div class="verdict-title">${esc(f.label || 'UNKNOWN')}</div>
           <div class="verdict-text">${esc(f.explanation || '')}</div>
           <div class="conf-bar"><i data-w="${(f.confidence || 0) * 100}" style="width:0%"></i></div>
-          <div class="conf-note">Confidence ${Math.round((f.confidence || 0) * 100)}% —
+          <div class="conf-note">Confidence ${Math.round((f.confidence || 0) * 100)}% -
             based on how many channels were available and how well they agree.</div>
           ${bars ? `<div class="mod-bars">${bars}</div>` : ''}
         </div>
@@ -90,7 +90,7 @@ const Render = (() => {
           ? `<div class="ind-ev">${i.evidence.slice(0, 4).map((e) => `<code>${esc(e)}</code>`).join('')}</div>`
           : ''}
       </div>`).join('');
-    return `<div class="card"><h3>Why this verdict — ${list.length} indicator${list.length > 1 ? 's' : ''}</h3>
+    return `<div class="card"><h3>Why this verdict - ${list.length} indicator${list.length > 1 ? 's' : ''}</h3>
       <div class="ind-grid">${cards}</div></div>`;
   }
 
@@ -101,14 +101,14 @@ const Render = (() => {
     const engineRows = [
       ['Manipulation rules', eng.rules, `${eng.rules?.techniques_found ?? 0} techniques matched`],
       ['Statistical model', eng.statistical, eng.statistical?.metrics
-        ? `trained on ${eng.statistical.metrics.train_samples ?? '—'} samples · F1 ${(eng.statistical.metrics.f1 ?? 0).toFixed(3)}`
+        ? `trained on ${eng.statistical.metrics.train_samples ?? '-'} samples · F1 ${(eng.statistical.metrics.f1 ?? 0).toFixed(3)}`
         : 'TF-IDF + calibrated SVM'],
       ['BERT', eng.bert, eng.bert?.model || 'transformer'],
     ].map(([label, e, sub]) => `
       <div class="feat">
         <span>${esc(label)}</span>
         <strong style="color:${e && e.available ? '#e8eeff' : '#5f6d90'}">
-          ${e && e.available && e.score != null ? Math.round(e.score) : '—'}</strong>
+          ${e && e.available && e.score != null ? Math.round(e.score) : '-'}</strong>
         <div class="muted" style="font-size:10px;margin-top:3px">
           ${e && e.available ? esc(sub) : esc((e && e.note) || 'not installed')}</div>
       </div>`).join('');
@@ -145,14 +145,14 @@ const Render = (() => {
     const eng = v.engines || {};
     const f = v.features || {};
     const featCards = [
-      ['Duration', f.duration_sec != null ? f.duration_sec.toFixed(1) + 's' : '—'],
-      ['Sample rate', f.sample_rate ? (f.sample_rate / 1000).toFixed(1) + ' kHz' : '—'],
-      ['Pitch jitter', f.jitter != null ? (f.jitter * 100).toFixed(2) + '%' : '—'],
-      ['Shimmer', f.shimmer != null ? (f.shimmer * 100).toFixed(2) + '%' : '—'],
-      ['Pitch variation', f.f0_cv != null ? f.f0_cv.toFixed(3) : '—'],
-      ['Spectral flux', f.spectral_flux != null ? f.spectral_flux.toFixed(3) : '—'],
-      ['HF flatness', f.hf_flatness_mean != null ? f.hf_flatness_mean.toFixed(3) : '—'],
-      ['Mean F0', f.f0_mean != null ? Math.round(f.f0_mean) + ' Hz' : '—'],
+      ['Duration', f.duration_sec != null ? f.duration_sec.toFixed(1) + 's' : '-'],
+      ['Sample rate', f.sample_rate ? (f.sample_rate / 1000).toFixed(1) + ' kHz' : '-'],
+      ['Pitch jitter', f.jitter != null ? (f.jitter * 100).toFixed(2) + '%' : '-'],
+      ['Shimmer', f.shimmer != null ? (f.shimmer * 100).toFixed(2) + '%' : '-'],
+      ['Pitch variation', f.f0_cv != null ? f.f0_cv.toFixed(3) : '-'],
+      ['Spectral flux', f.spectral_flux != null ? f.spectral_flux.toFixed(3) : '-'],
+      ['HF flatness', f.hf_flatness_mean != null ? f.hf_flatness_mean.toFixed(3) : '-'],
+      ['Mean F0', f.f0_mean != null ? Math.round(f.f0_mean) + ' Hz' : '-'],
     ].map(([k, val]) => `<div class="feat"><span>${esc(k)}</span><strong>${esc(val)}</strong></div>`).join('');
 
     return `
@@ -160,16 +160,16 @@ const Render = (() => {
         <h3>Voice layer</h3>
         ${Charts.wave(v.waveform)}
         <canvas class="spec" id="${id}"></canvas>
-        <div class="muted" style="margin-top:8px">Spectrogram — vocoder artefacts show up as an
+        <div class="muted" style="margin-top:8px">Spectrogram - vocoder artefacts show up as an
           unnaturally smooth, evenly-lit high band.</div>
         <div class="feat-grid" style="margin-top:16px">
           <div class="feat"><span>Neural engine</span>
             <strong style="color:${eng.neural?.available ? '#e8eeff' : '#5f6d90'}">
-              ${eng.neural?.score != null ? Math.round(eng.neural.score) : '—'}</strong>
+              ${eng.neural?.score != null ? Math.round(eng.neural.score) : '-'}</strong>
             <div class="muted" style="font-size:10px;margin-top:3px">
               ${esc(eng.neural?.available ? (eng.neural.model || '') : (eng.neural?.note || 'not installed'))}</div></div>
           <div class="feat"><span>Acoustic forensics</span>
-            <strong>${eng.acoustic?.score != null ? Math.round(eng.acoustic.score) : '—'}</strong>
+            <strong>${eng.acoustic?.score != null ? Math.round(eng.acoustic.score) : '-'}</strong>
             <div class="muted" style="font-size:10px;margin-top:3px">
               ${eng.acoustic?.artefacts_found ?? 0} artefacts</div></div>
           ${featCards}
@@ -188,15 +188,15 @@ const Render = (() => {
     if (!vi) return '';
     const m = vi.meta || {}, s = vi.stats || {}, eng = vi.engines || {};
     const cards = [
-      ['Frames analysed', m.frames_analyzed ?? '—'],
+      ['Frames analysed', m.frames_analyzed ?? '-'],
       ['Suspicious frames', s.suspicious_frames != null
-        ? `${s.suspicious_frames} (${s.suspicious_frame_pct}%)` : '—'],
-      ['Resolution', m.width ? `${m.width}×${m.height}` : '—'],
-      ['Duration', m.duration ? m.duration + 's' : '—'],
-      ['Spectral anomaly', s.face_spectral_anomaly_mean ?? '—'],
-      ['Noise ratio', s.noise_ratio_mean ?? '—'],
-      ['Sharpness ratio', s.sharpness_ratio_mean ?? '—'],
-      ['Temporal flicker', s.temporal_flicker ?? '—'],
+        ? `${s.suspicious_frames} (${s.suspicious_frame_pct}%)` : '-'],
+      ['Resolution', m.width ? `${m.width}×${m.height}` : '-'],
+      ['Duration', m.duration ? m.duration + 's' : '-'],
+      ['Spectral anomaly', s.face_spectral_anomaly_mean ?? '-'],
+      ['Noise ratio', s.noise_ratio_mean ?? '-'],
+      ['Sharpness ratio', s.sharpness_ratio_mean ?? '-'],
+      ['Temporal flicker', s.temporal_flicker ?? '-'],
     ].map(([k, val]) => `<div class="feat"><span>${esc(k)}</span><strong>${esc(val)}</strong></div>`).join('');
 
     return `<div class="card">
@@ -210,11 +210,11 @@ const Render = (() => {
       <div class="feat-grid" style="margin-top:16px">
         <div class="feat"><span>Neural engine</span>
           <strong style="color:${eng.neural?.available ? '#e8eeff' : '#5f6d90'}">
-            ${eng.neural?.score != null ? Math.round(eng.neural.score) : '—'}</strong>
+            ${eng.neural?.score != null ? Math.round(eng.neural.score) : '-'}</strong>
           <div class="muted" style="font-size:10px;margin-top:3px">
             ${esc(eng.neural?.available ? (eng.neural.model || '') : (eng.neural?.note || 'not installed'))}</div></div>
         <div class="feat"><span>Forensic engine</span>
-          <strong>${eng.forensic?.score != null ? Math.round(eng.forensic.score) : '—'}</strong>
+          <strong>${eng.forensic?.score != null ? Math.round(eng.forensic.score) : '-'}</strong>
           <div class="muted" style="font-size:10px;margin-top:3px">
             ${eng.forensic?.artefacts_found ?? 0} artefacts</div></div>
         ${cards}
@@ -264,7 +264,7 @@ const Render = (() => {
     const fb = s.feedback
       ? `<span class="tag fb-${esc(s.feedback.verdict)}">you: ${esc(s.feedback.verdict)}</span>` : '';
     return `<div class="scan-row" data-scan="${esc(s.id)}">
-      <div class="sr-score ${esc(level)}">${s.seps != null ? Math.round(s.seps) : '—'}</div>
+      <div class="sr-score ${esc(level)}">${s.seps != null ? Math.round(s.seps) : '-'}</div>
       <div class="sr-body">
         <strong>${esc(s.title || s.excerpt || 'Untitled scan')}</strong>
         <div class="sr-meta">

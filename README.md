@@ -5,7 +5,8 @@
 Probability Score (SEPS)**, and runs as a **24/7 on-device protection agent** that improves
 from your own confirmed verdicts.
 
-Users sign in with **email + a one-time code**, grant **explicit, itemised permission**
+Users sign in by default with a **mobile number + SMS one-time code** (email remains
+available as an alternate), grant **explicit, itemised permission**
 before anything is monitored, get their **own private area** to check messages, recordings
 and clips, and can connect **their own AI provider key** to turn on an assistant that
 explains every verdict.
@@ -49,41 +50,140 @@ python install/install_service.py --uninstall
 
 Linux → systemd user unit · macOS → launchd agent · Windows → Task Scheduler task.
 
+### Public launch checklist
+
+Before making a hosted deployment public:
+
+- Connect and verify the custom domain and HTTPS certificate with the hosting provider.
+- Publish the included favicon, Privacy Policy, and Terms and Conditions pages.
+- Replace the pre-launch operator, jurisdiction, contact, hosting, and retention notices
+  in those legal pages with reviewed, deployment-specific information.
+- Configure and test the SMS gateway and any other delivery integrations on the backend.
+
+Do not treat the default hosting URL or the legal-page placeholders as a production launch.
+
 ---
 
 ## Accounts, sign-in and permission
 
-### Sign in with a one-time code
+### Sign in with a mobile number and SMS code
 
-No passwords — there is nothing to reuse and nothing to leak.
+No passwords — there is nothing to reuse and nothing to leak. The sign-in screen defaults
+to mobile/SMS; users can switch to email if needed:
 
-1. Enter your email.
-2. A 6-digit code arrives (or is printed to the server console until SMTP is configured).
-3. Enter it and you are in.
+1. Enter a mobile number (a bare national number uses `PG_DEFAULT_COUNTRY_CODE`, default
+   `+91`).
+2. PhantomGuard sends a 6-digit code by SMS when an SMS gateway is configured.
+3. Enter the code to sign in. Email remains available from the alternate tab.
 
-How it is built, because auth is easy to get subtly wrong:
+Both channels use the **same** code rules: the same salted hash, the same expiry, the same
+attempt counting and the same constant-time comparison. Only the delivery differs, so
+phone sign-in cannot end up with weaker rules than email.
 
 | Property | Implementation |
 |---|---|
 | Codes at rest | salted SHA-256 hash — a stolen database yields no working code |
 | Expiry | 10 minutes, single-use, burned after 5 wrong attempts |
 | Comparison | `hmac.compare_digest`, constant-time |
-| Rate limits | 45 s resend cooldown, 6/hour per address, 20/hour per IP |
+| Rate limits | 45 s resend cooldown, 6/hour per destination, 20/hour per IP |
 | Sessions | 256-bit random tokens; only the **hash** is stored, so nothing in the database can be replayed |
+| Logged identifiers | masked, so `chowdary…@gmail.com` and `+91…210` never appear in full |
 
-To send real email, set these before starting:
+**One phone is one account.** Numbers are stored in E.164, so `9876543210`,
+`098765-43210` and `+91 98765 43210` are the same person rather than three accounts
+with three separate histories. A bare national number takes
+`PG_DEFAULT_COUNTRY_CODE`, which defaults to `+91`.
 
-```bash
-export PG_SMTP_HOST=smtp.gmail.com
-export PG_SMTP_PORT=587
-export PG_SMTP_USER=you@gmail.com
-export PG_SMTP_PASS='app-specific-password'   # never your account password
-python run.py
+An account may hold an email, a phone, or both. `POST /api/auth/link` adds the second
+one to an account that is already signed in, and it verifies a code sent to the new
+identifier first, so nobody can claim a number they do not control.
+
+Existing databases are migrated in place on first start. The `users` table is rebuilt
+to allow a phone-only account, every account is carried across unchanged, and the step
+is skipped on later starts.
+
+To send real email, copy `.env.example` to `.env` and fill in four values. The file is
+read at startup and is gitignored, so credentials stay on the machine and survive closing
+the shell:
+
+```ini
+PG_SMTP_HOST=smtp.gmail.com
+PG_SMTP_PORT=587
+PG_SMTP_USER=you@gmail.com
+PG_SMTP_PASS=your16charapppassword
 ```
 
-Until then PhantomGuard runs in **dev mode**: the code is printed to the console and shown
-in the browser, clearly labelled, so the system is usable immediately. Dev echo is refused
-automatically the moment SMTP is configured.
+Gmail is free for 500 messages a day and needs an **app password**, not your account
+password, which means 2-step verification must be on. `.env.example` also lists Brevo and
+Mailjet as free alternatives. Anything already exported in the shell overrides the file.
+
+Prove delivery works before you rely on it:
+
+```bash
+python run.py --test-email you@example.com
+```
+
+For the hosted website, the frontend on Vercel calls the separate API service
+configured in `frontend/config.js`. Local `.env` values do not reach that service.
+Add `PG_SMTP_HOST`, `PG_SMTP_PORT`, `PG_SMTP_USER`, `PG_SMTP_PASS`, and optionally
+`PG_SMTP_FROM` in the Render backend service's environment settings, then restart or
+redeploy it. Keep credentials out of Vercel frontend settings and source control.
+Afterward, the sign-in page should report that email delivery is enabled. Check the
+backend service logs for the SMTP response if sending still fails.
+
+### Codes by text message
+
+SMS has no free-forever option the way Gmail does, and Indian bulk routes additionally
+needs a gateway configured on the backend. The hosted backend must have the SMS provider
+and credentials set as environment variables (for example, on Render); local `.env`
+settings do not configure the hosted service. Without a real gateway, development mode
+prints the code to the backend console and may echo it in the browser, but that is not
+real SMS delivery and must not be used for production accounts.
+
+For an Indian Fast2SMS account, set `PG_SMS_PROVIDER=fast2sms` and `PG_FAST2SMS_KEY`
+in the backend service environment. For Twilio, set `PG_SMS_PROVIDER=twilio`,
+`PG_TWILIO_SID`, `PG_TWILIO_TOKEN`, and `PG_TWILIO_FROM`. The sign-in screen lists any
+missing SMS settings. Restart/redeploy the backend after adding them, then request a code
+using a number you control. Never paste gateway credentials into chat or frontend settings.
+
+| Provider | Free allowance | Catch |
+|---|---|---|
+| none | unlimited | code prints to the console and shows on screen; fine for a demo |
+| Twilio | trial credit | a trial account may only text numbers you verified in its console |
+| Fast2SMS | pay as you go | India only, 10-digit numbers; its OTP route needs no DLT template |
+| `http` | depends | any gateway with a plain HTTP API, via a URL template |
+
+Set `PG_SMS_PROVIDER` plus that provider's credentials in `.env`, then check it:
+
+```bash
+python run.py --test-sms "98765 43210"
+```
+
+Until SMTP is set, PhantomGuard runs in **dev mode**: the code is printed to the console
+and shown in the browser, clearly labelled, so the system is usable immediately. Dev echo
+is refused automatically the moment SMTP is configured, and `PG_DEV_SHOW_CODE=0` turns it
+off for a public demo.
+
+### Scam alerts
+
+When the 24/7 agent detects a scam the user is told three ways: a live update on the
+dashboard, a native desktop notification, and an email so the warning still lands when
+they are away from the machine. Alert email reuses the SMTP settings above, so configuring
+sign-in codes configures alerts too.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PG_ALERT_LEVEL` | `high` | Minimum risk that alerts: `high`, `medium` or `low` |
+| `PG_ALERT_EMAIL` | consent owner | Where alert email goes |
+| `PG_ALERT_COOLDOWN` | `300` | Seconds between emails, so a folder of flagged files cannot flood the inbox |
+| `PG_NOTIFY` | `1` | `0` silences desktop toasts |
+
+Manual scans never alert, because the user is already looking at the verdict. Fire one
+alert through every channel to check it reaches you:
+
+```bash
+python run.py --test-alert
+```
 
 ### Explicit, itemised permission
 
@@ -273,8 +373,10 @@ Each watcher is **individually opt-in** and off by default.
 | **Folder Guard** | Watches folders for new files. Audio → voice layer, video/images → deepfake layer, documents → text layer. |
 | **Inbox Guard** | Polls an IMAP mailbox and scans new mail as it arrives. |
 
-Detections stream to the dashboard over WebSocket and raise native desktop
-notifications (notify-send / osascript / Windows toast).
+Detections stream to the dashboard over WebSocket, raise a native desktop
+notification (notify-send / osascript / Windows toast) and send an alert email, so a
+detection still reaches the user when they are away from the machine. See
+**Scam alerts** above for the thresholds.
 
 ### 6. Continuous Learning
 
@@ -323,7 +425,8 @@ phantomguard/
 │  ├─ app.py                   FastAPI application (auth, consent, scanning)
 │  ├─ auth/
 │  │  ├─ service.py            accounts, one-time codes, sessions, consent
-│  │  └─ mailer.py             SMTP delivery with a dev-console fallback
+│  │  ├─ mailer.py             SMTP delivery, dev-console fallback
+│  │  └─ sms.py                SMS delivery, dev-console fallback
 │  ├─ assistant/
 │  │  ├─ vault.py              encrypted API keys and IMAP password
 │  │  ├─ providers.py          OpenAI / Anthropic / Gemini / Groq / OpenRouter / Ollama
@@ -339,7 +442,7 @@ phantomguard/
 │  │  ├─ watchers.py           clipboard / folder / IMAP watchers
 │  │  ├─ scanner.py            unified scan entry point
 │  │  ├─ bus.py                live event pub/sub
-│  │  └─ notify.py             desktop notifications
+│  │  └─ notify.py             desktop + email scam alerts
 │  ├─ learning/
 │  │  ├─ store.py              SQLite: scans, feedback, events, runs
 │  │  └─ trainer.py            continuous-learning loop

@@ -1,4 +1,4 @@
-/* PhantomGuard — application controller */
+/* PhantomGuard - application controller */
 
 const App = (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -16,7 +16,7 @@ const App = (() => {
   };
 
   const SAMPLES = {
-    phish: `Subject: URGENT: Unusual sign-in — your account will be suspended
+    phish: `Subject: URGENT: Unusual sign-in - your account will be suspended
 
 Dear Customer,
 
@@ -28,29 +28,29 @@ http://secure-paypal-verification.tk/restore?id=88213
 
 Failure to comply will result in permanent loss of access to your funds.
 
-Do not share this email with anyone — this is a confidential security matter.
+Do not share this email with anyone - this is a confidential security matter.
 
 IT Administrator
 PayPal Account Security Team`,
 
-    sms: `URGENT: Your HDFC Bank account has been temporarily blocked due to incomplete KYC. Update your details within 3 hours to avoid permanent deactivation. Verify PAN and debit card number here: http://bit.ly/kyc-updt-hdfc — HDFC Security Team`,
+    sms: `URGENT: Your HDFC Bank account has been temporarily blocked due to incomplete KYC. Update your details within 3 hours to avoid permanent deactivation. Verify PAN and debit card number here: http://bit.ly/kyc-updt-hdfc - HDFC Security Team`,
 
     ceo: `Hi,
 
 Are you at your desk? I'm going into a board meeting and can't take calls.
 
-I need you to process an urgent wire transfer to a new vendor today — $48,500. The account details have changed from what we used last time, I'll send them now.
+I need you to process an urgent wire transfer to a new vendor today - $48,500. The account details have changed from what we used last time, I'll send them now.
 
 Please keep this strictly confidential, we haven't announced the acquisition yet. Don't discuss it with anyone in finance until I confirm.
 
 Let me know as soon as it's done.
 
 Sent from my iPhone
-Rajesh — CEO`,
+Rajesh - CEO`,
 
     safe: `Hi Sai,
 
-Attaching the updated results section for the phase-2 report. I re-ran the evaluation with the corrected split, so the numbers in Table 3 changed slightly — accuracy is now 0.992 rather than 0.987.
+Attaching the updated results section for the phase-2 report. I re-ran the evaluation with the corrected split, so the numbers in Table 3 changed slightly - accuracy is now 0.992 rather than 0.987.
 
 Could you check whether the ROC figure still needs rescaling before Thursday? The review is at 2pm in the CSE seminar hall, and Prof. Nithya asked us to keep the demo under ten minutes.
 
@@ -89,12 +89,13 @@ Harsha`,
   /* ------------------------------------------------------------------ */
   function go(route) {
     state.route = route;
-    $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
+    $$('#nav a, #bottom-nav a').forEach(
+      (a) => a.classList.toggle('active', a.dataset.route === route));
     $$('.view').forEach((v) => { v.hidden = v.dataset.view !== route; });
     window.scrollTo({ top: 0, behavior: 'instant' });
     history.replaceState(null, '', '#' + route);
     const loaders = {
-      portal: loadPortal, live: loadLive, history: loadHistory,
+      portal: loadPortal, profile: loadProfile, live: loadLive, history: loadHistory,
       analytics: loadAnalytics, learning: loadLearning, settings: loadSettings,
     };
     if (loaders[route]) loaders[route]();
@@ -104,7 +105,6 @@ Harsha`,
      MY PROTECTION (portal)
      ================================================================== */
   async function loadPortal() {
-    if (!state.portalScene) state.portalScene = Scenes.portal($('#portal-canvas'));
     try {
       const [status, hist] = await Promise.all([API.status(), API.history({ limit: 6 })]);
       state.status = status;
@@ -113,14 +113,14 @@ Harsha`,
       paintShield(status.agent);
       paintEngines(status.modules);
 
-      const name = status.user.display_name || status.user.email.split('@')[0];
+      const name = accountName(status.user);
       const s = status.stats;
       const agent = status.agent;
       const consent = status.user.consent || {};
 
       $('#greet-title').textContent = `${greeting()}, ${name}`;
       $('#greet-sub').textContent = agent.protected
-        ? `${agent.active_watchers} watcher${agent.active_watchers === 1 ? '' : 's'} running — `
+        ? `${agent.active_watchers} watcher${agent.active_watchers === 1 ? '' : 's'} running - `
           + `${s.scans.total} check${s.scans.total === 1 ? '' : 's'} on your account so far.`
         : 'Manual scanning is on. Turn on 24/7 protection whenever you want it.';
 
@@ -135,7 +135,7 @@ Harsha`,
         Render.kpi('Threats found', s.levels.high + s.levels.medium,
           `${s.levels.high} high risk`, (s.levels.high ? 'danger' : '')) +
         Render.kpi('Looked clean', s.levels.low,
-          s.scans.total ? `${Math.round((s.levels.low / s.scans.total) * 100)}% of your checks` : '—',
+          s.scans.total ? `${Math.round((s.levels.low / s.scans.total) * 100)}% of your checks` : '-',
           'good') +
         Render.kpi('Teaching the model', s.feedback.total,
           `${s.feedback.pending_training} queued for the next cycle`);
@@ -143,7 +143,7 @@ Harsha`,
       const rows = hist.scans;
       $('#portal-recent').innerHTML = rows.length
         ? rows.map(Render.scanRow).join('')
-        : '<div class="pad muted">Nothing checked yet — drop a file above or paste a message.</div>';
+        : '<div class="pad muted">Nothing checked yet - drop a file above or paste a message.</div>';
 
       // watcher summary
       $('#portal-watchers').innerHTML = agent.watchers.map((w) => `
@@ -166,7 +166,7 @@ Harsha`,
            <button class="btn small block" data-goto="settings">Manage permission</button>`
         : `<div class="cta-box">
              <strong>24/7 protection is off</strong>
-             <p>Turn it on and PhantomGuard checks what you copy, download and receive —
+             <p>Turn it on and PhantomGuard checks what you copy, download and receive -
                 before you act on it.</p>
              <button class="btn primary small" id="btn-open-consent">Review permissions</button>
            </div>`;
@@ -178,11 +178,116 @@ Harsha`,
     return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   }
 
+  function accountName(user) {
+    if (user.display_name) return user.display_name;
+    if (user.email) return user.email.split('@')[0];
+    if (user.phone) return `User ${user.phone.slice(-4)}`;
+    return 'User';
+  }
+
   function paintUserChip(user) {
-    const name = user.display_name || user.email.split('@')[0];
+    const name = accountName(user);
     $('#user-avatar').textContent = (name[0] || '?').toUpperCase();
     $('#user-name').textContent = name;
-    $('#user-email').textContent = user.email + (user.is_owner ? ' · owner' : '');
+    $('#user-email').textContent =
+      (user.email || user.phone || 'Account') + (user.is_owner ? ' · owner' : '');
+  }
+
+  async function loadProfile() {
+    try {
+      const [status, monitor, authConfig] = await Promise.all([
+        API.status(), API.monitorStatus(), API.authConfig(),
+      ]);
+      const user = status.user;
+      state.user = user;
+      paintUserChip(user);
+      const name = accountName(user);
+      $('#profile-avatar').textContent = (name[0] || '?').toUpperCase();
+      $('#profile-name').textContent = name;
+      $('#profile-identifier').textContent = user.identifier || 'Account';
+      $('#profile-phone').textContent = user.phone || 'Not linked';
+      $('#profile-email').textContent = user.email || 'Not linked';
+      $('#profile-display-name').value = user.display_name || '';
+
+      const enabled = monitor.watchers.filter((watcher) => watcher.config?.enabled);
+      const toggle = $('#profile-monitor-toggle');
+      toggle.checked = !!monitor.protected;
+      $('#profile-monitor-state').textContent = monitor.protected
+        ? `On - ${monitor.active_watchers} watcher(s) active`
+        : 'Off';
+      $('#profile-monitor-note').textContent = monitor.protected
+        ? 'Your selected watchers are running on this device.'
+        : enabled.length
+          ? 'Your selected watchers are ready to start.'
+          : 'Choose and configure at least one watcher in Settings before turning monitoring on.';
+      toggle.disabled = false;
+
+      $('#profile-sms-status').textContent = authConfig.sms_configured
+        ? `SMS delivery is configured through ${authConfig.sms_provider}.`
+        : `SMS is not sending yet. ${authConfig.sms_provider || 'No provider'} is selected, `
+          + `but the backend is missing ${authConfig.sms_missing.join(', ')}. Add the credential in .env `
+          + 'and restart the backend to deliver codes to your phone.';
+      paintSmsStatus(authConfig);
+    } catch (e) {
+      toast('Could not load profile', e.message, 'err');
+    }
+  }
+
+  function paintSmsStatus(config) {
+    const text = config.sms_configured
+      ? `Configured (${config.sms_provider}). Sign-in codes can be sent by SMS.`
+      : `Not configured: ${config.sms_missing.join(', ')}. SMS codes currently use development fallback, not mobile delivery.`;
+    $('#settings-sms-status').textContent = text;
+  }
+
+  async function saveProfile() {
+    const button = $('#btn-save-profile');
+    button.disabled = true;
+    try {
+      const { user } = await API.setProfile($('#profile-display-name').value.trim());
+      state.user = user;
+      paintUserChip(user);
+      $('#profile-name').textContent = accountName(user);
+      $('#profile-avatar').textContent = (accountName(user)[0] || '?').toUpperCase();
+      toast('Profile saved', 'Your display name has been updated.', 'ok');
+    } catch (e) {
+      toast('Could not save profile', e.message, 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function setProfileMonitoring(enabled) {
+    const toggle = $('#profile-monitor-toggle');
+    toggle.disabled = true;
+    try {
+      if (enabled) {
+        const status = await API.monitorStatus();
+        if (!status.consent?.monitoring) {
+          toggle.checked = false;
+          await openConsent();
+          return;
+        }
+        const selected = status.watchers.some((watcher) => watcher.config?.enabled);
+        if (!selected) {
+          toggle.checked = false;
+          toast('Choose a watcher first', 'Open Settings and enable at least one permitted watcher.', 'err');
+          go('settings');
+          return;
+        }
+        const updated = await API.monitorStart();
+        paintShield(updated);
+      } else {
+        const updated = await API.monitorStop();
+        paintShield(updated);
+      }
+      await loadProfile();
+    } catch (e) {
+      toggle.checked = !enabled;
+      toast('Could not update monitoring', e.message, 'err');
+    } finally {
+      toggle.disabled = false;
+    }
   }
 
   function paintShield(agent) {
@@ -211,10 +316,10 @@ Harsha`,
      ================================================================== */
   function busy(host, msg) {
     host.innerHTML = `<div class="card scanning">
-      <div class="scan-anim"><span></span><span></span><span></span><div class="scan-core">🛡️</div></div>
+      <div class="scan-anim"><span></span><span></span><span></span><div class="scan-core">ANALYSING</div></div>
       <div class="scan-msg">${Render.esc(msg)}</div>
       <div class="muted">First run may take longer while models load.</div></div>`;
-    host.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    host.scrollIntoView({ behavior: 'instant', block: 'center' });
   }
 
   function showResult(host, result) {
@@ -222,7 +327,7 @@ Harsha`,
     Render.mountGauge(host, result);
     Render.hydrate(host);
     Assistant.setScan(result.scan_id || null);
-    host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    host.scrollIntoView({ behavior: 'instant', block: 'start' });
     const f = result.fusion || {};
     if (f.level === 'high') toast('High risk detected', `SEPS ${Math.round(f.seps)}/100`, 'err');
     else if (f.level === 'medium') toast('Suspicious', `SEPS ${Math.round(f.seps)}/100`);
@@ -248,7 +353,7 @@ Harsha`,
       el.classList.add('has');
       el.querySelector('strong').textContent = file.name;
       el.querySelector('small').textContent =
-        (file.size / 1e6).toFixed(1) + ' MB — click to change';
+        (file.size / 1e6).toFixed(1) + ' MB - click to change';
       if (btn) $(btn).disabled = false;
     };
     el.addEventListener('click', () => input.click());
@@ -260,7 +365,7 @@ Harsha`,
     el.addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
   }
 
-  /** The portal's single drop zone — figures out the layer from the file. */
+  /** The portal's single drop zone - figures out the layer from the file. */
   function wireDropAll() {
     const el = $('#dropall');
     const input = el.querySelector('input[type=file]');
@@ -272,7 +377,7 @@ Harsha`,
       if (list.length === 1) {
         const f = list[0];
         await run(host, () => API.scanFile(f),
-          `Analysing ${f.name} — routing it to the right detection layer…`);
+          `Analysing ${f.name} - routing it to the right detection layer…`);
       } else {
         busy(host, `Analysing ${list.length} files…`);
         const out = [];
@@ -282,7 +387,7 @@ Harsha`,
         }
         host.innerHTML = `<div class="card"><h3>${out.length} files checked</h3>
           <div class="scan-list">${out.map((o) => o.error
-            ? `<div class="scan-row"><div class="sr-score low">—</div><div class="sr-body">
+            ? `<div class="scan-row"><div class="sr-score low">-</div><div class="sr-body">
                  <strong>${Render.esc(o.name)}</strong>
                  <div class="sr-meta">${Render.esc(o.error)}</div></div></div>`
             : Render.scanRow({
@@ -376,7 +481,7 @@ Harsha`,
     const feed = $('#live-feed');
     if (feed) {
       const msg = ev.kind === 'scan'
-        ? `${ev.title} — SEPS ${Math.round(ev.seps)} (${ev.level})`
+        ? `${ev.title} - SEPS ${Math.round(ev.seps)} (${ev.level})`
         : ev.message || ev.state || JSON.stringify(ev);
       if (feed.querySelector('.muted')) feed.innerHTML = '';
       feed.insertAdjacentHTML('afterbegin', feedRow({
@@ -419,7 +524,7 @@ Harsha`,
       const fb = row.feedback
         ? `<div class="card"><h3>Your verdict</h3><p class="muted">You marked this as
              <b style="color:${row.feedback.verdict === 'scam' ? '#ff4d6a' : '#2fe0a0'}">
-             ${Render.esc(row.feedback.verdict)}</b> — it is part of the training set.</p></div>`
+             ${Render.esc(row.feedback.verdict)}</b> - it is part of the training set.</p></div>`
         : Render.feedbackBar(row.id);
       modal(`<h2 style="margin-bottom:6px">${Render.esc(row.title || 'Scan')}</h2>
         <p class="muted" style="margin-bottom:20px">${Render.esc(row.source)} ·
@@ -439,10 +544,10 @@ Harsha`,
         Render.kpi('Threats caught', s.levels.high + s.levels.medium,
           `${s.levels.high} high risk`, s.levels.high ? 'danger' : '') +
         Render.kpi('Live accuracy', s.live_accuracy != null
-          ? Math.round(s.live_accuracy * 100) + '%' : '—',
+          ? Math.round(s.live_accuracy * 100) + '%' : '-',
           `measured on ${s.feedback.total} confirmed verdicts`, 'good') +
         Render.kpi('Clean rate', s.scans.total
-          ? Math.round((s.levels.low / s.scans.total) * 100) + '%' : '—',
+          ? Math.round((s.levels.low / s.scans.total) * 100) + '%' : '-',
           `${s.levels.low} scans looked fine`);
 
       Charts.daily($('#chart-daily'), s.daily);
@@ -458,13 +563,13 @@ Harsha`,
         `<div class="metric"><span>${Render.esc(label)}</span><strong>${Render.esc(value)}</strong>
          ${sub ? `<small>${Render.esc(sub)}</small>` : ''}</div>`;
       $('#model-metrics').innerHTML =
-        metric('Text accuracy', tm.accuracy != null ? (tm.accuracy * 100).toFixed(2) + '%' : '—',
+        metric('Text accuracy', tm.accuracy != null ? (tm.accuracy * 100).toFixed(2) + '%' : '-',
           'held-out test split') +
-        metric('Text F1', tm.f1 != null ? tm.f1.toFixed(4) : '—', 'scam class') +
-        metric('Text ROC-AUC', tm.roc_auc != null ? tm.roc_auc.toFixed(4) : '—', '') +
-        metric('Training samples', tm.train_samples ?? '—',
+        metric('Text F1', tm.f1 != null ? tm.f1.toFixed(4) : '-', 'scam class') +
+        metric('Text ROC-AUC', tm.roc_auc != null ? tm.roc_auc.toFixed(4) : '-', '') +
+        metric('Training samples', tm.train_samples ?? '-',
           tm.feedback_samples ? `incl. ${tm.feedback_samples} of yours` : 'real scam corpus') +
-        metric('Last trained', tm.trained_at ? tm.trained_at.replace('T', ' ') : '—', '') +
+        metric('Last trained', tm.trained_at ? tm.trained_at.replace('T', ' ') : '-', '') +
         metric('Fusion weights', 'v' + (status.fusion.version ?? 1), status.fusion.source);
     } catch (e) { toast('Could not load analytics', e.message, 'err'); }
   }
@@ -490,7 +595,7 @@ Harsha`,
       const bar = (name, val) => `<div class="mod-bar">
         <div class="m-name">${name}</div>
         <div class="m-track"><div class="m-fill" style="width:${val * 100}%;
-          background:linear-gradient(90deg,#31e6ff,#8b6bff)"></div></div>
+          background:#176f70"></div></div>
         <div class="m-val">${val.toFixed(3)}</div></div>`;
       $('#weights-view').innerHTML =
         bar('w₁ Text', w.w_text) + bar('w₂ Voice', w.w_voice) + bar('w₃ Video', w.w_video) +
@@ -504,16 +609,16 @@ Harsha`,
         const m = r.metrics || {};
         const detail = r.kind === 'text'
           ? (m.accuracy != null ? `accuracy ${(m.accuracy * 100).toFixed(2)}% · F1 ${(m.f1 ?? 0).toFixed(4)}`
-             : m.rejected ? 'rejected — would have regressed' : (r.notes || ''))
+             : m.rejected ? 'rejected - would have regressed' : (r.notes || ''))
           : r.kind === 'fusion'
-            ? `weights → T ${m.weights?.text ?? '—'} · V ${m.weights?.voice ?? '—'} · Vi ${m.weights?.video ?? '—'}`
-            : `high ≥ ${m.high ?? '—'} · medium ≥ ${m.medium ?? '—'}`;
+            ? `weights → T ${m.weights?.text ?? '-'} · V ${m.weights?.voice ?? '-'} · Vi ${m.weights?.video ?? '-'}`
+            : `high ≥ ${m.high ?? '-'} · medium ≥ ${m.medium ?? '-'}`;
         return `<div class="run"><span class="run-kind">${Render.esc(r.kind)}</span>
           <div class="run-body"><b>${Render.esc(detail)}</b>
             <div class="muted">${r.samples} sample(s) ${r.notes ? '· ' + Render.esc(r.notes) : ''}</div></div>
           <div class="run-time">${Render.timeAgo(r.created_at)}</div></div>`;
       }).join('') : `<div class="pad muted">No training runs yet. Confirm a few verdicts, then
-        run a cycle — or wait for the scheduled one.</div>`;
+        run a cycle - or wait for the scheduled one.</div>`;
     } catch (e) { toast('Could not load learning', e.message, 'err'); }
   }
 
@@ -522,9 +627,10 @@ Harsha`,
      ================================================================== */
   async function loadSettings() {
     try {
-      const [{ config, consent }, status] = await Promise.all([
-        API.monitorConfig(), API.status(),
+      const [{ config, consent }, status, smsConfig] = await Promise.all([
+        API.monitorConfig(), API.status(), API.authConfig(),
       ]);
+      paintSmsStatus(smsConfig);
       const c = config;
       $('#w-clip').checked = !!c.clipboard.enabled;
       $('#w-clip-int').value = c.clipboard.interval_sec;
@@ -552,12 +658,12 @@ Harsha`,
       const metric = (l, v) => `<div class="metric"><span>${Render.esc(l)}</span>
         <strong style="font-size:14px">${Render.esc(v)}</strong></div>`;
       $('#sys-info').innerHTML =
-        metric('Signed in as', u.email) +
+        metric('Signed in as', u.email || u.phone || 'Account') +
         metric('Role', u.is_owner ? 'device owner' : 'member') +
         metric('Email delivery', status.email_delivery) +
-        metric('Platform', `${h.platform || '—'} ${h.release || ''}`) +
-        metric('Python', h.python || '—') +
-        metric('Database', (status.db || '').split(/[\\/]/).pop() || '—');
+        metric('Platform', `${h.platform || '-'} ${h.release || ''}`) +
+        metric('Python', h.python || '-') +
+        metric('Database', (status.db || '').split(/[\\/]/).pop() || '-');
     } catch (e) { toast('Could not load settings', e.message, 'err'); }
   }
 
@@ -596,7 +702,7 @@ Harsha`,
           note.className = 'lock-note';
           card.appendChild(note);
         }
-        note.innerHTML = 'Not permitted yet — <button class="linkish" ' +
+        note.innerHTML = 'Not permitted yet - <button class="linkish" ' +
           'data-open-consent>grant permission</button> to enable this watcher.';
       } else if (note) { note.remove(); }
     }
@@ -644,16 +750,8 @@ Harsha`,
       state.providers = r.providers;
 
       $('#enc-badge').innerHTML = r.encryption
-        ? '<span class="ok">🔒 keys encrypted at rest</span>'
-        : '<span class="warn">⚠ install <code>cryptography</code> to store keys</span>';
-
-      const sel = $('#key-provider');
-      if (!sel.options.length) {
-        sel.innerHTML = r.providers.map(
-          (p) => `<option value="${p.id}">${Render.esc(p.label)}</option>`).join('');
-        sel.addEventListener('change', syncProviderFields);
-        syncProviderFields();
-      }
+        ? '<span class="ok">Keys encrypted at rest</span>'
+        : '<span class="warn">Install <code>cryptography</code> to store keys</span>';
 
       $('#keys-list').innerHTML = r.keys.length ? r.keys.map((k) => {
         const p = r.providers.find((x) => x.id === k.provider) || {};
@@ -663,7 +761,7 @@ Harsha`,
             <code>${Render.esc(k.hint || '')}</code>
             ${k.is_default ? '<span class="tag">in use</span>' : ''}
           </div>
-          <div class="key-sub">${Render.esc(k.model || 'default model')}
+          <div class="key-sub">Automatic free-tier model
             ${k.last_error ? `· <span class="ai-err">${Render.esc(k.last_error)}</span>` : ''}
             ${k.last_used_at ? '· last used ' + Render.timeAgo(k.last_used_at) : ''}</div>
           <div class="key-acts">
@@ -675,21 +773,6 @@ Harsha`,
     } catch (e) { toast('Could not load API keys', e.message, 'err'); }
   }
 
-  function syncProviderFields() {
-    const p = (state.providers || []).find((x) => x.id === $('#key-provider').value);
-    if (!p) return;
-    $('#key-models').innerHTML = p.models.map((m) => `<option value="${m}">`).join('');
-    $('#key-model').placeholder = p.default_model;
-    $('#key-hint').innerHTML = p.needs_key
-      ? `${Render.esc(p.key_hint)} — <a href="${p.get_key}" target="_blank"
-           rel="noopener noreferrer">get a key</a>`
-      : `${Render.esc(p.key_hint)} — <a href="${p.get_key}" target="_blank"
-           rel="noopener noreferrer">install Ollama</a>`;
-    $('#key-secret').disabled = !p.needs_key;
-    $('#key-secret').placeholder = p.needs_key ? 'paste your key' : 'not needed';
-    $('#key-secret-label').textContent = p.needs_key ? 'API key' : 'API key (not required)';
-  }
-
   function keyResult(html, ok) {
     const el = $('#key-result');
     el.hidden = false;
@@ -698,13 +781,11 @@ Harsha`,
   }
 
   async function saveKey() {
-    const provider = $('#key-provider').value;
     const key = $('#key-secret').value;
-    const model = $('#key-model').value.trim();
     const btn = $('#btn-save-key');
     btn.disabled = true; btn.textContent = 'Verifying…';
     try {
-      await API.addKey({ provider, key, model, verify: true });
+      await API.addKey({ key, verify: true });
       $('#key-secret').value = '';
       keyResult('Key verified and stored, encrypted on this device.', true);
       toast('Provider connected', 'The assistant is ready', 'ok');
@@ -721,7 +802,7 @@ Harsha`,
     try {
       const r = await API.testKey(body);
       keyResult(r.ok
-        ? `Works — ${Render.esc(r.provider)}/${Render.esc(r.model)} replied
+        ? `Works - ${Render.esc(r.provider)} automatic model replied
            "${Render.esc(r.reply)}".`
         : Render.esc(r.error), r.ok);
     } catch (e) { keyResult(Render.esc(e.message), false); }
@@ -750,7 +831,7 @@ Harsha`,
   async function sendFeedback(scanId, verdict, card) {
     try {
       const r = await API.feedback(scanId, verdict);
-      card.innerHTML = `<h3>Thanks — recorded</h3>
+      card.innerHTML = `<h3>Thanks - recorded</h3>
         <p class="muted">Marked as <b style="color:${verdict === 'scam' ? '#ff4d6a' : '#2fe0a0'}">
         ${verdict}</b>. ${r.pending_training} sample(s) are queued for the next learning cycle.</p>`;
       toast('Feedback recorded', 'It will train the models on this device', 'ok');
@@ -761,7 +842,21 @@ Harsha`,
     if (state.booted) return;
     state.booted = true;
 
-    $$('#nav a').forEach((a) => a.addEventListener('click', () => go(a.dataset.route)));
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest('#nav [data-route], #bottom-nav [data-route]');
+      if (!link) return;
+      event.preventDefault();
+      go(link.dataset.route);
+    });
+    addEventListener('hashchange', () => {
+      const route = location.hash.slice(1);
+      if (['portal', 'profile', 'scan', 'live', 'history', 'analytics', 'learning', 'settings']
+        .includes(route)) go(route);
+    });
+    $('#btn-save-profile').addEventListener('click', saveProfile);
+    $('#profile-monitor-toggle').addEventListener('change', (event) => {
+      setProfileMonitoring(event.target.checked);
+    });
 
     document.addEventListener('click', (e) => {
       const g = e.target.closest('[data-goto]');
@@ -816,10 +911,10 @@ Harsha`,
 
     $('#btn-scan-voice').addEventListener('click', () =>
       run($('#scan-result'), () => API.scanVoice(state.files.voice, $('#opt-transcribe').checked),
-        'Analysing audio — extracting spectral and prosodic features…'));
+        'Analysing audio - extracting spectral and prosodic features…'));
     $('#btn-scan-video').addEventListener('click', () =>
       run($('#scan-result'), () => API.scanVideo(state.files.video),
-        'Analysing video — extracting frames and running face forensics…'));
+        'Analysing video - extracting frames and running face forensics…'));
     $('#btn-scan-multi').addEventListener('click', () => {
       const text = $('#in-multi-text').value.trim();
       if (!text && !state.files.multiAudio && !state.files.multiVideo) {
@@ -832,9 +927,7 @@ Harsha`,
 
     $('#btn-save-key').addEventListener('click', saveKey);
     $('#btn-test-key').addEventListener('click', (e) => testKey({
-      provider: $('#key-provider').value,
       key: $('#key-secret').value,
-      model: $('#key-model').value.trim(),
     }, e.target));
 
     $('#keys-list').addEventListener('click', async (e) => {
@@ -875,7 +968,7 @@ Harsha`,
           .filter((k) => ['promoted', 'updated'].includes(r[k]?.status));
         toast('Learning cycle complete',
           done.length ? 'Updated: ' + done.join(', ')
-                      : 'Nothing to update yet — confirm more verdicts.',
+                      : 'Nothing to update yet - confirm more verdicts.',
           done.length ? 'ok' : '');
         loadLearning();
       } catch (e) { toast('Learning failed', e.message, 'err'); }
@@ -897,14 +990,13 @@ Harsha`,
       el.lastElementChild.textContent = s === 'live' ? 'connected' : 'reconnecting…';
     });
     const hash = (location.hash || '#portal').slice(1);
-    go(['portal', 'scan', 'live', 'history', 'analytics', 'learning', 'settings']
+    go(['portal', 'profile', 'scan', 'live', 'history', 'analytics', 'learning', 'settings']
       .includes(hash) ? hash : 'portal');
     setInterval(() => { if (state.route === 'portal') loadPortal(); }, 30000);
   }
 
   function init() {
     Scenes.start();
-    Scenes.background($('#bg-canvas'));
     Auth.init(onSignedIn);
   }
 

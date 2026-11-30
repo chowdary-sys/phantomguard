@@ -24,6 +24,7 @@ import asyncio
 import json
 import os
 import queue
+import re
 import sys
 import tempfile
 import time
@@ -38,7 +39,9 @@ from fastapi import (  # noqa: E402
     UploadFile, WebSocket, WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse  # noqa: E402
+from fastapi.responses import (  # noqa: E402
+    FileResponse, HTMLResponse, JSONResponse, StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from assistant import agent as assistant  # noqa: E402
@@ -46,6 +49,7 @@ from assistant import providers as llm  # noqa: E402
 from assistant import vault  # noqa: E402
 from auth import mailer  # noqa: E402
 from auth import service as auth  # noqa: E402
+from auth import sms  # noqa: E402
 from learning import store, trainer  # noqa: E402
 from modules import fusion  # noqa: E402
 from modules.text_module import get_detector as text_detector  # noqa: E402
@@ -78,6 +82,24 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
+
+
+@app.middleware("http")
+async def revalidate_frontend(request: Request, call_next):
+    """Make the browser revalidate the dashboard's own files.
+
+    StaticFiles sends an ETag but no Cache-Control, so browsers fall back to
+    heuristic freshness and serve a stale stylesheet or script for hours
+    without asking. That turns an applied fix into a fix nobody can see.
+    'no-cache' means revalidate, not don't store: with the ETag already
+    present an unchanged file costs one 304.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static") or path == "/" or path.endswith(
+            (".html", ".css", ".js")):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 # --------------------------------------------------------------------------
@@ -181,14 +203,40 @@ async def shutdown() -> None:
 # ==========================================================================
 # AUTH
 # ==========================================================================
+def _destination_of(payload: dict) -> tuple[str, str | None]:
+    """Pull the sign-in destination out of a request body.
+
+    Accepts {email}, {phone}, or {destination, channel}. The email-only shape
+    still works, so anything written against the old API keeps running.
+    """
+    channel = (payload.get("channel") or "").strip().lower() or None
+    if payload.get("phone"):
+        return str(payload["phone"]), channel or "sms"
+    if payload.get("email"):
+        return str(payload["email"]), channel or "email"
+    return str(payload.get("destination") or ""), channel
+
+
 @app.get("/api/auth/config")
 async def auth_config():
-    """What the sign-in screen needs to know before anyone types an email."""
-    cfg = mailer.config_summary()
+    """What the sign-in screen needs before anyone types anything."""
+    mail = mailer.config_summary()
+    text = sms.config_summary()
     return {
-        "email_delivery": cfg["mode"],
-        "smtp_configured": cfg["configured"],
-        "dev_echo": DEV_ECHO and not cfg["configured"],
+        "channels": ["email", "sms"],
+        "email_delivery": mail["mode"],
+        "smtp_configured": mail["configured"],
+        "smtp_missing": mail["missing"],
+        "sms_delivery": text["mode"],
+        "sms_configured": text["configured"],
+        "sms_missing": text["missing"],
+        "sms_provider": text["provider"],
+        "default_country_code": auth.default_country_code(),
+        # The code is echoed per channel, so configuring email does not stop a
+        # phone sign-in working on a laptop with no SMS gateway.
+        "dev_echo": DEV_ECHO and not (mail["configured"] and text["configured"]),
+        "dev_echo_email": DEV_ECHO and not mail["configured"],
+        "dev_echo_sms": DEV_ECHO and not text["configured"],
         "code_length": 6,
         "code_ttl_sec": auth.CODE_TTL,
         "resend_after_sec": auth.RESEND_COOLDOWN,
@@ -199,24 +247,32 @@ async def auth_config():
 @app.post("/api/auth/request-code")
 async def request_code(request: Request, payload: dict = Body(...)):
     ip = client_ip(request)
+    raw, channel = _destination_of(payload)
     try:
-        code, info = await in_thread(auth.request_code, payload.get("email", ""), ip)
+        code, info = await in_thread(auth.request_code, raw, ip, channel)
     except auth.AuthError as exc:
         raise HTTPException(exc.status, exc.message)
 
-    delivery = await in_thread(mailer.send_code, info["email"], code, info["expires_in"])
+    by_sms = info["channel"] == "sms"
+    sender = sms.send_code if by_sms else mailer.send_code
+    delivery = await in_thread(sender, info["destination"], code,
+                               info["expires_in"])
     body: dict[str, Any] = {
         "ok": True,
-        "email": info["email"],
+        "channel": info["channel"],
+        "destination": info["destination"],
+        "masked": info["masked"],
+        "email": info["email"],              # None for a phone sign-in
         "expires_in": info["expires_in"],
         "resend_after": info["resend_after"],
         "delivery": delivery["mode"],
         "delivered": delivery["delivered"],
         "note": delivery.get("note"),
     }
-    # Only ever echoed when no real mail transport exists — otherwise the code
-    # would travel back to whoever typed the address, which defeats the point.
-    if DEV_ECHO and not mailer.is_configured():
+    # Only echoed when that channel has no real transport — otherwise the code
+    # would travel back to whoever typed the address, defeating the point.
+    live = sms.is_configured() if by_sms else mailer.is_configured()
+    if DEV_ECHO and not live:
         body["dev_code"] = code
     return body
 
@@ -224,13 +280,44 @@ async def request_code(request: Request, payload: dict = Body(...)):
 @app.post("/api/auth/verify")
 async def verify_code(request: Request, payload: dict = Body(...)):
     ua = request.headers.get("user-agent", "")
+    raw, channel = _destination_of(payload)
     try:
-        result = await in_thread(
-            auth.verify_code, payload.get("email", ""), payload.get("code", ""), ua
-        )
+        result = await in_thread(auth.verify_code, raw,
+                                 payload.get("code", ""), ua, channel)
     except auth.AuthError as exc:
         raise HTTPException(exc.status, exc.message)
     return result
+
+
+@app.post("/api/auth/link")
+async def link_identifier(request: Request, payload: dict = Body(...),
+                          user: dict = Depends(require_user)):
+    """Add a phone number to an email account, or the reverse.
+
+    The code is verified first, so an account cannot claim a number its owner
+    does not control.
+    """
+    raw, channel = _destination_of(payload)
+    code = payload.get("code") or ""
+    try:
+        dest, chan = await in_thread(auth.normalise_destination, raw, channel)
+        if not code:                      # step one: send a code to the new one
+            new_code, info = await in_thread(auth.request_code, dest,
+                                             client_ip(request), chan)
+            sender = sms.send_code if chan == "sms" else mailer.send_code
+            delivery = await in_thread(sender, dest, new_code, info["expires_in"])
+            out: dict[str, Any] = {"ok": True, "stage": "code_sent",
+                                   "channel": chan, "masked": info["masked"],
+                                   "delivery": delivery["mode"]}
+            live = sms.is_configured() if chan == "sms" else mailer.is_configured()
+            if DEV_ECHO and not live:
+                out["dev_code"] = new_code
+            return out
+        await in_thread(auth.consume_code, dest, code)
+        fresh = await in_thread(auth.link_identifier, user["id"], dest, chan)
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.message)
+    return {"ok": True, "stage": "linked", "user": auth.public_user(fresh)}
 
 
 @app.get("/api/auth/me")
@@ -503,7 +590,8 @@ async def monitor_status(user: dict = Depends(require_user)):
     st = get_agent().status()
     owner = await in_thread(auth.consent_owner)
     st["consent"] = user.get("consent")
-    st["authorised_by"] = owner["email"] if owner else None
+    st["authorised_by"] = ((owner.get("email") or owner.get("phone"))
+                           if owner else None)
     st["is_authoriser"] = bool(owner and owner["id"] == user["id"])
     return st
 
@@ -545,8 +633,7 @@ async def monitor_start(user: dict = Depends(require_user)):
 
 @app.post("/api/monitor/stop")
 async def monitor_stop(user: dict = Depends(require_user)):
-    await in_thread(get_agent().stop)
-    return get_agent().status()
+    return await in_thread(get_agent().stop_watchers)
 
 
 @app.websocket("/api/live")
@@ -620,22 +707,35 @@ async def list_keys(user: dict = Depends(require_user)):
 
 @app.post("/api/keys")
 async def add_key(payload: dict = Body(...), user: dict = Depends(require_user)):
-    provider = (payload.get("provider") or "").strip()
     secret = payload.get("key") or ""
-    model = (payload.get("model") or "").strip() or None
-    try:
-        spec = llm.resolve(provider)
-    except llm.ProviderError as exc:
-        raise HTTPException(400, str(exc))
+    secret = secret.strip()
+    if not secret:
+        raise HTTPException(400, "Enter an API key.")
 
-    if spec["needs_key"] and not secret.strip():
-        raise HTTPException(400, f"{spec['label']} needs an API key.")
+    provider = (payload.get("provider") or "").strip()
+    inferred = llm.inferred_provider(secret)
+    if inferred:
+        provider = inferred
+    candidates = [provider] if provider in llm.PROVIDERS else llm.detect_provider(secret)
+    result = None
+    for candidate in candidates:
+        spec = llm.resolve(candidate)
+        if not spec["needs_key"]:
+            continue
+        tested = await in_thread(llm.test_key, candidate, secret, spec["default_model"])
+        if tested["ok"]:
+            provider = candidate
+            result = tested
+            break
 
-    # Verify before storing, so a bad key never lands in the vault at all.
+    if result is None:
+        errors = tested["error"] if 'tested' in locals() else "Key not accepted"
+        raise HTTPException(400, f"Could not match this API key to a provider. {errors}")
+
+    spec = llm.resolve(provider)
+    model = spec["default_model"]
     if payload.get("verify", True):
-        result = await in_thread(llm.test_key, provider, secret, model)
-        if not result["ok"]:
-            raise HTTPException(400, result["error"])
+        pass
 
     try:
         saved = await in_thread(
@@ -657,11 +757,28 @@ async def test_key(payload: dict = Body(...), user: dict = Depends(require_user)
         if not row or row["user_id"] != user["id"]:
             raise HTTPException(404, "Key not found")
         secret = await in_thread(vault.reveal, row)
-        return await in_thread(llm.test_key, row["provider"], secret,
+        provider = llm.inferred_provider(secret) or row["provider"]
+        return await in_thread(llm.test_key, provider, secret,
                                payload.get("model") or row.get("model"))
     provider = (payload.get("provider") or "").strip()
-    return await in_thread(llm.test_key, provider, payload.get("key") or "",
-                           payload.get("model"))
+    secret = (payload.get("key") or "").strip()
+    if not secret:
+        raise HTTPException(400, "Enter an API key.")
+    inferred = llm.inferred_provider(secret)
+    if inferred:
+        provider = inferred
+    candidates = [provider] if provider in llm.PROVIDERS else llm.detect_provider(secret)
+    for candidate in candidates:
+        spec = llm.resolve(candidate)
+        if not spec["needs_key"]:
+            continue
+        result = await in_thread(llm.test_key, candidate, secret, spec["default_model"])
+        if result["ok"]:
+            return result
+    return result if 'result' in locals() else {
+        "ok": False, "provider": "unknown", "model": "automatic",
+        "error": "Could not match this API key to a provider.",
+    }
 
 
 @app.patch("/api/keys/{key_id}")
@@ -690,11 +807,34 @@ async def delete_key(key_id: str, user: dict = Depends(require_user)):
 @app.get("/api/assistant/status")
 async def assistant_status(user: dict = Depends(require_user)):
     row = await in_thread(vault.default_key, user["id"])
+    environment_keys = await in_thread(llm.environment_keys)
+    environment_ready = bool(environment_keys)
+    ollama_ready = any(
+        key["provider"] == "ollama"
+        for key in await in_thread(vault.list_keys, user["id"])
+    )
+    ready = row is not None or environment_ready or ollama_ready
+    if row is None and environment_ready:
+        env_provider = next(iter(environment_keys))
+        env_spec = llm.resolve(env_provider)
+        status_provider = env_provider
+        status_model = env_spec["default_model"]
+        status_label = env_spec["label"]
+    elif row is None and ollama_ready:
+        env_provider = "ollama"
+        env_spec = llm.resolve(env_provider)
+        status_provider = env_provider
+        status_model = env_spec["default_model"]
+        status_label = env_spec["label"]
+    else:
+        status_provider = row["provider"] if row else None
+        status_model = row.get("model") if row else None
+        status_label = row.get("label") if row else None
     return {
-        "ready": row is not None,
-        "provider": row["provider"] if row else None,
-        "model": row.get("model") if row else None,
-        "label": row.get("label") if row else None,
+        "ready": ready,
+        "provider": status_provider,
+        "model": status_model,
+        "label": status_label,
         "encryption": vault.available(),
         "suggestions": assistant.SUGGESTIONS,
     }
@@ -794,18 +934,60 @@ async def health():
 # ==========================================================================
 # FRONTEND
 # ==========================================================================
+_ASSET_REF = re.compile(r'(src|href)="(/static/[^"?#]+)"')
+
+
+def versioned_index() -> str:
+    """index.html with a ?v= fingerprint on every local script and stylesheet.
+
+    Cache-Control alone was not enough. A browser that had already stored a
+    copy of a script before that header existed can keep running it for hours:
+    the URL never changes, so nothing forces a re-fetch, and a fix that is live
+    on the server stays invisible in the page. Stamping the mtime and size into
+    the URL means a changed file asks for a URL no cache can answer from an old
+    entry, and no one ever has to be told to hard refresh.
+    """
+    with open(os.path.join(FRONTEND, "index.html"), encoding="utf-8") as fh:
+        html = fh.read()
+
+    def stamp(m: re.Match) -> str:
+        attr, url = m.group(1), m.group(2)
+        try:
+            st = os.stat(os.path.join(FRONTEND, url[len("/static/"):]))
+        except OSError:
+            return m.group(0)        # referenced file missing: leave it alone
+        return f'{attr}="{url}?v={int(st.st_mtime)}-{st.st_size}"'
+
+    return _ASSET_REF.sub(stamp, html)
+
+
+def safe_frontend_file(path: str) -> str | None:
+    """Resolve a request path inside the frontend directory, or None.
+
+    Without the containment check, '../' in the URL would let this hand out
+    any file the server process can read, including the database.
+    """
+    if not path:
+        return None
+    root = os.path.realpath(FRONTEND)
+    target = os.path.realpath(os.path.join(root, path))
+    if target != root and not target.startswith(root + os.sep):
+        return None
+    return target if os.path.isfile(target) else None
+
+
 if os.path.isdir(FRONTEND):
     app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
     @app.get("/")
     async def index():
-        return FileResponse(os.path.join(FRONTEND, "index.html"))
+        return HTMLResponse(versioned_index())
 
     @app.get("/{path:path}")
     async def spa(path: str):
-        candidate = os.path.join(FRONTEND, path)
-        if path and os.path.isfile(candidate):
+        candidate = safe_frontend_file(path)
+        if candidate:
             return FileResponse(candidate)
         if path.startswith("api/"):
             return JSONResponse({"detail": "Not found"}, status_code=404)
-        return FileResponse(os.path.join(FRONTEND, "index.html"))
+        return HTMLResponse(versioned_index())

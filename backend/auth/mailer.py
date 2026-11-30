@@ -24,17 +24,20 @@ from email.message import EmailMessage
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("PG_SMTP_HOST") and os.environ.get("PG_SMTP_USER")
-                and os.environ.get("PG_SMTP_PASS"))
+    return not config_summary()["missing"]
 
 
 def config_summary() -> dict:
+    required = ("PG_SMTP_HOST", "PG_SMTP_USER", "PG_SMTP_PASS")
+    missing = [key for key in required if not (os.environ.get(key) or "").strip()]
     return {
-        "configured": is_configured(),
-        "host": os.environ.get("PG_SMTP_HOST") or None,
+        "configured": not missing,
+        "missing": missing,
+        "host": (os.environ.get("PG_SMTP_HOST") or "").strip() or None,
         "port": int(os.environ.get("PG_SMTP_PORT", "587")),
-        "from": os.environ.get("PG_SMTP_FROM") or os.environ.get("PG_SMTP_USER") or None,
-        "mode": "smtp" if is_configured() else "dev-console",
+        "from": (os.environ.get("PG_SMTP_FROM") or
+                 os.environ.get("PG_SMTP_USER") or "").strip() or None,
+        "mode": "smtp" if not missing else "dev-console",
     }
 
 
@@ -69,20 +72,16 @@ by phone, chat or reply.
     return text, html
 
 
-def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
-    """Deliver a one-time code. Returns {'delivered': bool, 'mode': str, ...}."""
-    ttl_minutes = max(1, ttl_seconds // 60)
+def send_mail(to_email: str, subject: str, text: str,
+              html: str | None = None) -> dict:
+    """Deliver one message over the configured SMTP relay.
 
+    The single place that talks to SMTP, so sign-in codes and scam alerts
+    cannot drift apart in how they connect or how they fail.
+    """
     if not is_configured():
-        print("\n" + "=" * 58)
-        print("  PhantomGuard — SIGN-IN CODE (dev mode, SMTP not configured)")
-        print(f"  to:   {to_email}")
-        print(f"  code: {code}")
-        print(f"  valid for {ttl_minutes} minutes")
-        print("=" * 58 + "\n", flush=True)
         return {"delivered": False, "mode": "dev-console",
-                "note": "SMTP is not configured — the code was printed to the "
-                        "server console. Set PG_SMTP_* to send real email."}
+                "note": "SMTP is not configured."}
 
     host = os.environ["PG_SMTP_HOST"]
     port = int(os.environ.get("PG_SMTP_PORT", "587"))
@@ -90,13 +89,13 @@ def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
     password = os.environ["PG_SMTP_PASS"]
     sender = os.environ.get("PG_SMTP_FROM") or user
 
-    text, html = _body(code, ttl_minutes)
     msg = EmailMessage()
-    msg["Subject"] = f"{code} is your PhantomGuard sign-in code"
+    msg["Subject"] = subject
     msg["From"] = sender
     msg["To"] = to_email
     msg.set_content(text)
-    msg.add_alternative(html, subtype="html")
+    if html:
+        msg.add_alternative(html, subtype="html")
 
     ctx = ssl.create_default_context()
     try:
@@ -116,11 +115,36 @@ def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
     except Exception as exc:
         # Never leak SMTP credentials or internals to the browser.
         print(f"[mailer] SMTP delivery failed: {exc}", flush=True)
+        return {"delivered": False, "mode": "smtp-failed", "error": str(exc)[:200],
+                "note": "Email delivery failed. Check the PG_SMTP_* settings."}
+
+
+def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
+    """Deliver a one-time code. Returns {'delivered': bool, 'mode': str, ...}."""
+    ttl_minutes = max(1, ttl_seconds // 60)
+
+    def console(reason: str) -> None:
         print("\n" + "=" * 58)
-        print("  PhantomGuard — SIGN-IN CODE (SMTP failed, console fallback)")
+        print(f"  PhantomGuard — SIGN-IN CODE ({reason})")
         print(f"  to:   {to_email}")
         print(f"  code: {code}")
+        print(f"  valid for {ttl_minutes} minutes")
         print("=" * 58 + "\n", flush=True)
-        return {"delivered": False, "mode": "smtp-failed",
-                "note": "Email delivery failed — the code was printed to the "
-                        "server console. Check the PG_SMTP_* settings."}
+
+    if not is_configured():
+        console("dev mode, SMTP not configured")
+        return {"delivered": False, "mode": "dev-console",
+                "note": "SMTP is not configured — the code was printed to the "
+                        "server console. Set PG_SMTP_* to send real email."}
+
+    text, html = _body(code, ttl_minutes)
+    result = send_mail(to_email, f"{code} is your PhantomGuard sign-in code",
+                       text, html)
+    if result["delivered"]:
+        return result
+
+    console("SMTP failed, console fallback")
+    return {"delivered": False, "mode": "smtp-failed",
+            "error": result.get("error"),
+            "note": "Email delivery failed — the code was printed to the "
+                    "server console. Check the PG_SMTP_* settings."}

@@ -163,18 +163,31 @@ def chat(user: dict, message: str, history: list[dict],
          scan_id: str | None = None,
          provider: str | None = None) -> Iterator[dict[str, Any]]:
     """Yields event dicts: {'type': 'scan'|'delta'|'done'|'error', ...}."""
-    row = vault.key_for(user["id"], provider)
-    if row is None:
+    rows = vault.key_rows(user["id"], provider)
+    for pid, key in providers.environment_keys().items():
+        if any(row["provider"] == pid for row in rows):
+            continue
+        spec = providers.resolve(pid)
+        rows.append({
+            "id": f"env-{pid}",
+            "provider": pid,
+            "label": spec["label"],
+            "model": spec["default_model"],
+            "_environment_key": key,
+            "is_default": False,
+        })
+    if not any(row["provider"] == "ollama" for row in rows):
+        rows.append({
+            "id": "env-ollama",
+            "provider": "ollama",
+            "label": providers.resolve("ollama")["label"],
+            "model": providers.resolve("ollama")["default_model"],
+            "is_default": False,
+        })
+    if not rows:
         yield {"type": "error",
                "message": "No AI provider is connected yet. Add an API key in "
                           "Settings → AI Assistant to turn this on."}
-        return
-
-    pid = row["provider"]
-    try:
-        key = vault.reveal(row) if providers.resolve(pid)["needs_key"] else ""
-    except Exception as exc:
-        yield {"type": "error", "message": f"Could not read the stored key: {exc}"}
         return
 
     context, fresh = build_context(user, message, scan_id)
@@ -189,25 +202,56 @@ def chat(user: dict, message: str, history: list[dict],
             if m.get("role") in ("user", "assistant") and m.get("content")]
     msgs.append({"role": "user", "content": message[:8000]})
 
-    got = False
-    try:
-        for piece in providers.stream_chat(pid, key, row.get("model"), system, msgs):
-            got = True
-            yield {"type": "delta", "text": piece}
-    except providers.ProviderError as exc:
-        vault.touch(row["id"], str(exc))
-        yield {"type": "error", "message": str(exc)}
-        return
-    except Exception as exc:
-        vault.touch(row["id"], str(exc))
-        yield {"type": "error", "message": f"Unexpected error talking to {pid}: {exc}"}
-        return
+    failures: list[str] = []
+    for row in rows:
+        pid = row["provider"]
+        try:
+            spec = providers.resolve(pid)
+            key = (row.get("_environment_key") or
+                   (vault.reveal(row) if spec["needs_key"] else ""))
+            inferred = providers.inferred_provider(key)
+            if inferred:
+                pid = inferred
+                spec = providers.resolve(pid)
+        except Exception as exc:
+            failures.append(f"{pid}: {exc}")
+            vault.touch(row["id"], str(exc))
+            continue
 
-    vault.touch(row["id"], None)
-    if not got:
-        yield {"type": "error",
-               "message": "The provider returned an empty reply. Try a different model."}
-    yield {"type": "done", "provider": pid, "model": row.get("model")}
+        got = False
+        try:
+            pieces: list[str] = []
+            chat_model = providers.resolve_chat_model(
+                pid, key, row.get("model")
+            )
+            for piece in providers.stream_chat(
+                pid, key, chat_model, system, msgs
+            ):
+                got = True
+                pieces.append(piece)
+        except providers.ProviderError as exc:
+            failures.append(f"{pid}: {exc}")
+            vault.touch(row["id"], str(exc))
+            continue
+        except Exception as exc:
+            failures.append(f"{pid}: unexpected error ({exc})")
+            vault.touch(row["id"], str(exc))
+            continue
+
+        vault.touch(row["id"], None)
+        if got:
+            for piece in pieces:
+                yield {"type": "delta", "text": piece}
+            yield {"type": "done", "provider": pid, "model": row.get("model")}
+            return
+
+        failures.append(f"{pid}: returned an empty reply")
+        vault.touch(row["id"], "Returned an empty reply")
+
+    summary = "No connected provider could answer."
+    if failures:
+        summary += " " + "; ".join(failures[-4:])
+    yield {"type": "error", "message": summary}
 
 
 SUGGESTIONS = [

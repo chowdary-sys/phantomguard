@@ -12,3 +12,8 @@ backend/data/feedback_corpus.csv
 
 server.log
 .vercel/
+
+.vercel
+
+# local credentials — never commit
+.env

@@ -1,4 +1,4 @@
-/* PhantomGuard — lightweight charts (no dependencies) */
+/* PhantomGuard - lightweight charts (no dependencies) */
 
 const Charts = (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
@@ -14,7 +14,7 @@ const Charts = (() => {
       const hh = r.total ? (r.high / r.total) * 100 : 0;
       const d = new Date(r.day + 'T00:00:00');
       const lbl = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-      return `<div class="b" title="${esc(r.day)} — ${r.total} scans, ${r.high} high risk">
+      return `<div class="b" title="${esc(r.day)} - ${r.total} scans, ${r.high} high risk">
         <div class="b-stack" style="height:${Math.max(h, 1.5)}%">
           <i style="height:${hh}%"></i></div>
         <div class="b-label">${esc(lbl)}</div></div>`;

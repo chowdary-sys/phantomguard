@@ -1,4 +1,4 @@
-/* PhantomGuard — API client (token-aware) */
+/* PhantomGuard - API client (token-aware) */
 const API = (() => {
   // Backend origin. '' = same origin (served by FastAPI); set in config.js when hosted separately.
   const BASE = (window.PG_API_BASE || '').replace(/\/$/, '');
@@ -24,7 +24,7 @@ const API = (() => {
     if (res.status === 401) {
       setToken(null);
       onUnauthorized.forEach((fn) => { try { fn(); } catch (_) {} });
-      throw new Error('Your session has expired — please sign in again.');
+      throw new Error('Your session has expired - please sign in again.');
     }
     if (!res.ok) {
       let detail = res.statusText;
@@ -51,8 +51,13 @@ const API = (() => {
 
     /* ---- auth ---- */
     authConfig: () => req('/api/auth/config'),
-    requestCode: (email) => json('/api/auth/request-code', { email }),
-    verifyCode: (email, code) => json('/api/auth/verify', { email, code }),
+    // destination is an email address or a phone number; channel says which.
+    requestCode: (destination, channel = 'email') =>
+      json('/api/auth/request-code', { destination, channel }),
+    verifyCode: (destination, code, channel = 'email') =>
+      json('/api/auth/verify', { destination, code, channel }),
+    linkIdentifier: (destination, channel, code) =>
+      json('/api/auth/link', { destination, channel, code }),
     me: () => req('/api/auth/me'),
     logout: () => json('/api/auth/logout'),
     logoutAll: () => json('/api/auth/logout-all'),
@@ -141,7 +146,7 @@ const API = (() => {
       if (res.status === 401) {
         setToken(null);
         onUnauthorized.forEach((fn) => { try { fn(); } catch (_) {} });
-        throw new Error('Your session has expired — please sign in again.');
+        throw new Error('Your session has expired - please sign in again.');
       }
       if (!res.ok) {
         let detail = res.statusText;
@@ -180,7 +185,7 @@ const API = (() => {
         ws.onclose = (e) => {
           if (closed) return;
           onState('dead');
-          if (e.code === 4401) return;       // rejected — don't hammer
+          if (e.code === 4401) return;       // rejected - don't hammer
           retry = Math.min(retry + 1, 6);
           setTimeout(connect, 900 * retry);
         };

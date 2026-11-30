@@ -175,6 +175,24 @@ def key_for(user_id: str, provider: str | None = None) -> dict | None:
     return default_key(user_id)
 
 
+def key_rows(user_id: str, preferred_provider: str | None = None) -> list[dict]:
+    """Stored API-key rows in request order: requested/default first, then all
+    remaining providers. Keeps each provider's model with its own key."""
+    rows = conn().execute(
+        "SELECT * FROM secrets WHERE user_id=? AND kind='api_key' "
+        "ORDER BY is_default DESC, created_at DESC",
+        (user_id,),
+    ).fetchall()
+    result = [dict(r) for r in rows]
+    if preferred_provider:
+        result.sort(key=lambda r: (
+            r["provider"] != preferred_provider,
+            not r["is_default"],
+            r["created_at"],
+        ))
+    return result
+
+
 def reveal(row: dict) -> str:
     """Decrypt a key for one outbound request. Never returned to the browser."""
     return decrypt(row["ciphertext"])

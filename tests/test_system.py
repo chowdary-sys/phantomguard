@@ -21,6 +21,14 @@ import wave
 
 import numpy as np
 
+# Windows consoles default to cp1252 and cannot encode the → and · marks used
+# throughout the report, which aborted the run part way through section 7.
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 

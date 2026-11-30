@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PhantomGuard — Social Engineering Defense Platform</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+<meta name="description" content="Review suspicious messages, call recordings and video for social-engineering signals.">
+<meta name="theme-color" content="#f4f6f7">
+<title>PhantomGuard | Social Engineering Defense</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
@@ -12,42 +14,39 @@
 <canvas id="bg-canvas"></canvas>
 
 <!-- ==================================================================== -->
-<!-- GATE — public landing + sign in                                       -->
+<!-- GATE - public landing + sign in                                       -->
 <!-- ==================================================================== -->
 <div id="gate" hidden>
-  <canvas id="gate-canvas"></canvas>
 
   <div class="gate-inner">
     <div class="gate-left">
-      <div class="brand big">
+      <a class="brand big" href="/" aria-label="PhantomGuard home">
         <div class="brand-mark"><span></span></div>
         <div class="brand-text">
           <strong>PHANTOM<em>GUARD</em></strong>
           <small>Social Engineering Defense</small>
         </div>
-      </div>
+      </a>
 
-      <div class="hero-badge"><span class="pulse-dot"></span> 24/7 on-device protection</div>
+      <p class="hero-kicker">TEXT · VOICE · VIDEO ANALYSIS</p>
+      <h1>Review suspicious messages, calls and video before you respond.</h1>
 
-      <h1>See the scam<br><span class="grad">before it sees you.</span></h1>
-
-      <p class="gate-lede">PhantomGuard reads the <b>text</b> you receive, listens to the
-        <b>voice</b> that calls you and watches the <b>face</b> on your screen — then fuses
-        all three into one Social&nbsp;Engineering&nbsp;Probability&nbsp;Score.</p>
+      <p class="gate-lede">PhantomGuard checks messages, call recordings and video for
+        social-engineering and manipulation signals. Each scan returns a risk score and
+        the indicators behind it.</p>
 
       <div class="gate-layers">
-        <div class="gl"><span class="gl-ico">✉️</span>
-          <div><strong>Text</strong><small id="gl-text">manipulation + phishing</small></div></div>
-        <div class="gl"><span class="gl-ico">🎙️</span>
-          <div><strong>Voice</strong><small id="gl-voice">cloned & synthetic speech</small></div></div>
-        <div class="gl"><span class="gl-ico">🎬</span>
-          <div><strong>Video</strong><small id="gl-video">deepfake & morphed faces</small></div></div>
+        <div class="gl"><span class="gl-ico" aria-hidden="true">01</span>
+          <div><strong>Text</strong><small id="gl-text">Manipulation and URL checks</small></div></div>
+        <div class="gl"><span class="gl-ico" aria-hidden="true">02</span>
+          <div><strong>Voice</strong><small id="gl-voice">Acoustic analysis and transcription</small></div></div>
+        <div class="gl"><span class="gl-ico" aria-hidden="true">03</span>
+          <div><strong>Video</strong><small id="gl-video">Frame-level manipulation checks</small></div></div>
       </div>
 
       <div class="gate-trust">
-        <span>🔒 Everything analysed on your device</span>
-        <span>🚫 Nothing uploaded, ever</span>
-        <span>🧠 Learns from your own verdicts</span>
+        <span>Monitoring starts only after permission.</span>
+        <span>AI assistant use is optional and sends content to your selected provider.</span>
       </div>
     </div>
 
@@ -55,24 +54,37 @@
     <div class="gate-right">
       <div class="auth-card" id="auth-card">
 
-        <!-- step 1: email -->
+        <!-- step 1: sign in with a mobile number or email -->
         <div class="auth-step" data-step="email">
-          <h2>Get protected</h2>
-          <p class="muted">Enter your email and we'll send you a one-time code.
-             No password to remember, none to leak.</p>
-          <label class="field">
+          <h2>Sign in with your phone</h2>
+          <p class="muted">We'll text you a one-time code. No password to
+             remember, none to leak.</p>
+          <div class="auth-tabs" id="auth-tabs" role="tablist"
+               aria-label="Choose your sign-in method">
+            <button type="button" class="auth-tab is-on" data-channel="sms"
+                    role="tab" aria-selected="true">Phone / SMS</button>
+            <button type="button" class="auth-tab" data-channel="email"
+                    role="tab" aria-selected="false">Email</button>
+          </div>
+          <label class="field" id="field-email">
             <span>Email address</span>
             <input type="email" id="auth-email" placeholder="you@example.com"
                    autocomplete="email" inputmode="email" spellcheck="false">
           </label>
-          <button class="btn primary block" id="btn-send-code">Send me a code</button>
+          <label class="field" id="field-phone" hidden>
+            <span>Mobile number</span>
+            <input type="tel" id="auth-phone" placeholder="+91 98765 43210"
+                   autocomplete="tel" inputmode="tel" spellcheck="false">
+            <small class="field-hint" id="phone-hint">Include your country code.</small>
+          </label>
+          <button class="btn primary block" id="btn-send-code">Text me a sign-in code</button>
           <div class="auth-note" id="auth-mode-note"></div>
         </div>
 
         <!-- step 2: code -->
         <div class="auth-step" data-step="code" hidden>
-          <button class="auth-back" id="auth-back">← change email</button>
-          <h2>Check your email</h2>
+          <button class="auth-back" id="auth-back">← change</button>
+          <h2 id="auth-code-head">Check your email</h2>
           <p class="muted">We sent a 6-digit code to <b id="auth-sent-to"></b>.
             It expires in <span id="auth-ttl">10</span> minutes.</p>
           <div class="otp-row" id="otp-row">
@@ -98,9 +110,18 @@
         <div class="auth-error" id="auth-error" hidden></div>
       </div>
 
-      <div class="gate-metrics" id="gate-metrics"></div>
+      <p class="auth-legal-note">By continuing, you agree to the
+        <a href="/terms.html">Terms and Conditions</a> and acknowledge the
+        <a href="/privacy.html">Privacy Policy</a>.</p>
     </div>
   </div>
+  <footer class="site-footer">
+    <span>PhantomGuard</span>
+    <nav aria-label="Legal">
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="/terms.html">Terms and Conditions</a>
+    </nav>
+  </footer>
 </div>
 
 <!-- ==================================================================== -->
@@ -127,7 +148,7 @@
     </label>
 
     <div class="consent-actions">
-      <button class="btn ghost" id="btn-consent-skip">Not now — just let me scan manually</button>
+      <button class="btn ghost" id="btn-consent-skip">Not now - just let me scan manually</button>
       <button class="btn primary" id="btn-consent-grant" disabled>Turn on protection</button>
     </div>
   </div>
@@ -148,13 +169,10 @@
     </div>
 
     <nav id="nav">
-      <a data-route="portal" class="active"><i data-ico="shield"></i>My Protection</a>
-      <a data-route="scan"><i data-ico="scan"></i>Scan</a>
-      <a data-route="live"><i data-ico="pulse"></i>Live Monitor<span class="nav-dot" id="live-dot"></span></a>
-      <a data-route="history"><i data-ico="clock"></i>History</a>
-      <a data-route="analytics"><i data-ico="chart"></i>Analytics</a>
-      <a data-route="learning"><i data-ico="brain"></i>Learning</a>
-      <a data-route="settings"><i data-ico="cog"></i>Settings</a>
+      <a href="#portal" data-route="portal" class="active"><i data-ico="shield"></i>My Protection</a>
+      <a href="#history" data-route="history"><i data-ico="clock"></i>History</a>
+      <a href="#analytics" data-route="analytics"><i data-ico="chart"></i>Analytics</a>
+      <a href="#learning" data-route="learning"><i data-ico="brain"></i>Learning</a>
     </nav>
 
     <div class="shield-status" id="shield-status">
@@ -168,15 +186,18 @@
     <div class="user-chip" id="user-chip">
       <div class="avatar" id="user-avatar">?</div>
       <div class="user-meta">
-        <strong id="user-name">—</strong>
-        <small id="user-email">—</small>
+        <strong id="user-name">-</strong>
+        <small id="user-email">-</small>
       </div>
-      <button class="icon-btn" id="btn-signout" title="Sign out">⏻</button>
+      <button class="icon-btn" id="btn-signout" title="Sign out">Sign out</button>
     </div>
 
     <div class="sidebar-foot">
       <div class="engine-pill" id="engine-pill">engines: loading…</div>
-      <span>v3.0 · all analysis on-device</span>
+      <nav class="legal-links" aria-label="Legal">
+        <a href="/privacy.html">Privacy</a>
+        <a href="/terms.html">Terms</a>
+      </nav>
     </div>
   </aside>
 
@@ -194,7 +215,7 @@
             </div>
             <div class="portal-shield" id="portal-shield">
               <div class="ps-ring"></div>
-              <div class="ps-text"><strong id="ps-state">—</strong><small id="ps-sub">—</small></div>
+              <div class="ps-text"><strong id="ps-state">-</strong><small id="ps-sub">-</small></div>
             </div>
           </div>
         </div>
@@ -203,15 +224,15 @@
 
         <div class="card dropall-card">
           <h3>Check something</h3>
-          <p class="muted">Drop a message, screenshot, call recording or video clip —
+          <p class="muted">Drop a message, screenshot, call recording or video clip -
              PhantomGuard works out which layer it needs and runs it.</p>
 
           <div class="dropall" id="dropall">
             <div class="dropall-inner">
               <div class="dropall-orbits"><span></span><span></span><span></span></div>
-              <div class="dropall-ico">🛡️</div>
+              <div class="dropall-ico" aria-hidden="true">FILE</div>
               <strong>Drop a file here</strong>
-              <small>image · video · audio · document — or click to browse</small>
+              <small>image · video · audio · document - or click to browse</small>
             </div>
             <input type="file" accept="image/*,video/*,audio/*,.txt,.eml,.msg,.md,.html,.csv" hidden multiple>
           </div>
@@ -246,10 +267,48 @@
         </div>
       </section>
 
+      <!-- ============ PROFILE ============ -->
+      <section class="view" data-view="profile" hidden>
+        <header class="view-head">
+          <div><h2>Profile</h2><p>Your account, monitoring, and sign-in delivery status.</p></div>
+        </header>
+
+        <div class="card profile-card">
+          <div class="profile-heading">
+            <div class="avatar profile-avatar" id="profile-avatar">?</div>
+            <div><h3 id="profile-name">Your account</h3><p class="muted" id="profile-identifier">-</p></div>
+          </div>
+          <label class="field"><span>Display name</span>
+            <input id="profile-display-name" maxlength="80" autocomplete="name"
+                   placeholder="Name shown in PhantomGuard"></label>
+          <div class="profile-details">
+            <div><span>Phone</span><strong id="profile-phone">-</strong></div>
+            <div><span>Email</span><strong id="profile-email">-</strong></div>
+          </div>
+          <button class="btn small" id="btn-save-profile">Save profile</button>
+        </div>
+
+        <div class="card profile-card">
+          <div class="set-head">
+            <div><h3>24/7 monitoring</h3><p class="muted">Start or stop the watchers you enabled in Settings.</p></div>
+            <label class="switch" aria-label="Turn 24/7 monitoring on or off">
+              <input type="checkbox" id="profile-monitor-toggle"><span></span></label>
+          </div>
+          <strong id="profile-monitor-state">Checking monitoring status…</strong>
+          <p class="muted" id="profile-monitor-note"></p>
+        </div>
+
+        <div class="card profile-card">
+          <h3>Sign-in text messages</h3>
+          <p id="profile-sms-status" class="muted">Checking SMS configuration…</p>
+          <button class="btn small" data-goto="settings">SMS setup instructions</button>
+        </div>
+      </section>
+
       <!-- ============ SCAN ============ -->
       <section class="view" data-view="scan" hidden>
         <header class="view-head">
-          <div><h2>Scan</h2><p>Analyse a message, a call recording or a video — or all three as one incident.</p></div>
+          <div><h2>Scan</h2><p>Analyse a message, a call recording or a video - or all three as one incident.</p></div>
         </header>
 
         <div class="tabs" id="scan-tabs">
@@ -280,9 +339,9 @@
           <div class="card">
             <h3>Call recording / voice note</h3>
             <div class="drop" id="drop-voice">
-              <div class="drop-ico">🎙️</div>
+              <div class="drop-ico" aria-hidden="true">AUDIO</div>
               <strong>Drop an audio file</strong>
-              <small>wav · mp3 · m4a · ogg · flac · opus — or click to browse</small>
+              <small>wav · mp3 · m4a · ogg · flac · opus - or click to browse</small>
               <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.opus,.amr" hidden>
             </div>
             <label class="check"><input type="checkbox" id="opt-transcribe" checked>
@@ -295,9 +354,9 @@
           <div class="card">
             <h3>Video / image</h3>
             <div class="drop" id="drop-video">
-              <div class="drop-ico">🎬</div>
+              <div class="drop-ico" aria-hidden="true">VIDEO</div>
               <strong>Drop a video or image</strong>
-              <small>mp4 · mov · mkv · webm · jpg · png — or click to browse</small>
+              <small>mp4 · mov · mkv · webm · jpg · png - or click to browse</small>
               <input type="file" accept="video/*,image/*" hidden>
             </div>
             <button class="btn primary block" id="btn-scan-video" disabled>Analyse video</button>
@@ -306,17 +365,17 @@
 
         <div class="tab-panel" data-panel="multi" hidden>
           <div class="card">
-            <h3>Full incident — all three layers</h3>
+            <h3>Full incident - all three layers</h3>
             <p class="muted">A targeted attack usually arrives on more than one channel. Supply whatever
                you have; the fusion engine escalates when independent channels agree.</p>
             <textarea id="in-multi-text" rows="5" placeholder="The message you received (optional)…"></textarea>
             <div class="grid-2">
               <div class="drop mini" id="drop-multi-audio">
-                <div class="drop-ico">🎙️</div><strong>Call audio</strong><small>optional</small>
+                <div class="drop-ico" aria-hidden="true">AUDIO</div><strong>Call audio</strong><small>optional</small>
                 <input type="file" accept="audio/*" hidden>
               </div>
               <div class="drop mini" id="drop-multi-video">
-                <div class="drop-ico">🎬</div><strong>Video clip</strong><small>optional</small>
+                <div class="drop-ico" aria-hidden="true">VIDEO</div><strong>Video clip</strong><small>optional</small>
                 <input type="file" accept="video/*,image/*" hidden>
               </div>
             </div>
@@ -399,7 +458,7 @@
           <div class="card">
             <h3>How it improves</h3>
             <ol class="steps">
-              <li><b>You confirm</b> a verdict on any scan — “this was a scam” or “this was fine”.</li>
+              <li><b>You confirm</b> a verdict on any scan - “this was a scam” or “this was fine”.</li>
               <li><b>Text model retrains</b> with your samples oversampled, and is promoted only if it does not regress on a held-out split.</li>
               <li><b>Fusion weights refit</b> so the channel that actually predicts scams for you gains influence.</li>
               <li><b>Thresholds recalibrate</b> to the operating point that maximises F1, weighted toward recall.</li>
@@ -418,24 +477,25 @@
 
         <div class="card permission-card" id="permission-card"></div>
 
+        <div class="card" id="settings-sms-card">
+          <h3>SMS sign-in delivery</h3>
+          <p id="settings-sms-status" class="muted">Checking SMS configuration…</p>
+          <p class="muted">For Fast2SMS, set <code>PG_SMS_PROVIDER=fast2sms</code> and
+            <code>PG_FAST2SMS_KEY</code> in the backend's local <code>.env</code>, then restart the backend.
+            Never share the API key in chat or browser forms.</p>
+        </div>
+
         <div class="card" id="keys-card">
-          <div class="set-head"><h3>AI Assistant — your API keys</h3>
+          <div class="set-head"><h3>AI Assistant - your API keys</h3>
             <span class="enc-badge" id="enc-badge"></span></div>
           <p class="muted">The assistant runs on <b>your own</b> provider key. PhantomGuard
-             never ships a key and never proxies your requests — your key is encrypted on
+             never ships a key and never proxies your requests - your key is encrypted on
              this device and used only for your own conversations. Detection itself does
              not need any of this; it is for the assistant only.</p>
 
           <div id="keys-list" class="keys-list"></div>
 
           <div class="key-form">
-            <div class="grid-2">
-              <label class="field"><span>Provider</span>
-                <select id="key-provider"></select></label>
-              <label class="field"><span>Model</span>
-                <input id="key-model" list="key-models" placeholder="default">
-                <datalist id="key-models"></datalist></label>
-            </div>
             <label class="field"><span id="key-secret-label">API key</span>
               <input type="password" id="key-secret" placeholder="paste your key"
                      autocomplete="off" spellcheck="false"></label>
@@ -451,7 +511,7 @@
         <div class="card">
           <div class="set-head"><h3>Clipboard Guard</h3>
             <label class="switch"><input type="checkbox" id="w-clip"><span></span></label></div>
-          <p class="muted">Scans text the moment you copy it — catches a scam SMS at the exact moment you
+          <p class="muted">Scans text the moment you copy it - catches a scam SMS at the exact moment you
              copy it to ask someone about it.</p>
           <label class="field"><span>Poll interval (seconds)</span>
             <input type="number" id="w-clip-int" min="0.5" step="0.5" value="1.5"></label>
@@ -508,9 +568,22 @@
 
     </div>
   </main>
+
+  <nav id="bottom-nav" aria-label="Main sections">
+    <a href="#profile" data-route="profile"><span class="bottom-nav-mark">ME</span><span>Profile</span></a>
+    <a href="#live" data-route="live"><span class="bottom-nav-mark">24/7</span><span>Monitor</span></a>
+    <a href="#settings" data-route="settings"><span class="bottom-nav-mark">SET</span><span>Settings</span></a>
+    <a href="#scan" data-route="scan"><span class="bottom-nav-mark">SCAN</span><span>Scan</span></a>
+  </nav>
 </div>
 
 <div id="toast-host"></div>
+
+<footer class="app-footer">
+  <span>PhantomGuard</span>
+  <a href="/privacy.html">Privacy Policy</a>
+  <a href="/terms.html">Terms and Conditions</a>
+</footer>
 
 <div id="modal" hidden>
   <div class="modal-backdrop"></div>

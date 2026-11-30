@@ -1,10 +1,10 @@
 {
-  "accuracy": 0.9922089825847846,
-  "f1": 0.9821615949632738,
-  "roc_auc": 0.9990937986068844,
-  "train_samples": 8725,
-  "feedback_samples": 4,
+  "accuracy": 0.9926840420667581,
+  "f1": 0.9834710743801653,
+  "roc_auc": 0.9988996083721968,
+  "train_samples": 8744,
+  "feedback_samples": 7,
   "feedback_weight": 8,
-  "train_seconds": 16.54,
-  "trained_at": "2026-09-17T13:42:25"
+  "train_seconds": 27.47,
+  "trained_at": "2026-11-19T21:14:41"
 }

@@ -141,6 +141,16 @@ class ProtectionAgent:
         bus.publish("agent", {"state": "stopped"})
         store.record_event("agent", "Protection agent stopped", severity="info")
 
+    def stop_watchers(self) -> dict:
+        """Stop continuous monitoring without stopping background learning."""
+        with self._lock:
+            for watcher in self.watchers.values():
+                watcher.stop()
+            self.watchers.clear()
+        bus.publish("agent", {"state": "monitoring_stopped"})
+        store.record_event("agent", "24/7 monitoring stopped", severity="info")
+        return self.status()
+
     def apply_config(self, cfg: dict, user_id: str | None = None) -> dict:
         self.config = save_config(cfg, user_id)
         # restart affected watchers so new settings take effect immediately

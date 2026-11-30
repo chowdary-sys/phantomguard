@@ -38,22 +38,27 @@ MAX_PER_HOUR_EMAIL = 6
 MAX_PER_HOUR_IP = 20
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$")
+# E.164: a leading +, a non-zero country code, 8 to 15 digits in total.
+PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
-    email         TEXT NOT NULL UNIQUE,
+    email         TEXT UNIQUE,
+    phone         TEXT UNIQUE,
     display_name  TEXT,
     created_at    REAL NOT NULL,
     last_login_at REAL,
     is_owner      INTEGER DEFAULT 0,
-    consent       TEXT
+    consent       TEXT,
+    CHECK (email IS NOT NULL OR phone IS NOT NULL)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
+-- email and phone are already indexed by their UNIQUE constraints.
 
 CREATE TABLE IF NOT EXISTS otp_codes (
     id          TEXT PRIMARY KEY,
-    email       TEXT NOT NULL,
+    destination TEXT NOT NULL,              -- email address or E.164 phone
+    channel     TEXT NOT NULL DEFAULT 'email',   -- email | sms
     code_hash   TEXT NOT NULL,
     salt        TEXT NOT NULL,
     created_at  REAL NOT NULL,
@@ -62,7 +67,7 @@ CREATE TABLE IF NOT EXISTS otp_codes (
     consumed    INTEGER DEFAULT 0,
     request_ip  TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_otp_email ON otp_codes(email, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_otp_dest ON otp_codes(destination, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS sessions (
     id          TEXT PRIMARY KEY,
@@ -91,10 +96,67 @@ class AuthError(Exception):
         self.retry_after = retry_after
 
 
+def _migrate(c: sqlite3.Connection) -> None:
+    """Bring a pre-phone database up to the email-or-phone identity model.
+
+    Idempotent: both steps check for the new column first, so starting the
+    server repeatedly is harmless.
+    """
+    tables = {r["name"] for r in c.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+
+    if "users" in tables:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        if "phone" not in cols:
+            # email was declared NOT NULL, which a phone-only account cannot
+            # satisfy, and SQLite cannot drop NOT NULL in place. So rebuild the
+            # table and copy every existing account across unchanged.
+            c.execute("PRAGMA foreign_keys=OFF")     # must be outside a txn
+            try:
+                c.execute("BEGIN")
+                c.execute("""
+                    CREATE TABLE users_new (
+                        id            TEXT PRIMARY KEY,
+                        email         TEXT UNIQUE,
+                        phone         TEXT UNIQUE,
+                        display_name  TEXT,
+                        created_at    REAL NOT NULL,
+                        last_login_at REAL,
+                        is_owner      INTEGER DEFAULT 0,
+                        consent       TEXT,
+                        CHECK (email IS NOT NULL OR phone IS NOT NULL)
+                    )""")
+                c.execute("""
+                    INSERT INTO users_new (id, email, display_name, created_at,
+                                           last_login_at, is_owner, consent)
+                    SELECT id, email, display_name, created_at, last_login_at,
+                           is_owner, consent FROM users""")
+                moved = c.execute("SELECT COUNT(*) FROM users_new").fetchone()[0]
+                c.execute("DROP TABLE users")
+                c.execute("ALTER TABLE users_new RENAME TO users")
+                c.execute("COMMIT")
+                print(f"[auth] users table migrated, {moved} account(s) kept; "
+                      f"phone sign-in enabled", flush=True)
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+            finally:
+                c.execute("PRAGMA foreign_keys=ON")
+
+    if "otp_codes" in tables:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(otp_codes)")}
+        if "destination" not in cols:
+            # A code lives ten minutes, so there is nothing worth carrying
+            # over. Anyone mid-sign-in simply asks for another.
+            c.execute("DROP TABLE otp_codes")
+            print("[auth] otp_codes rebuilt for two-channel sign-in", flush=True)
+
+
 def conn() -> sqlite3.Connection:
     global _ready
     c = store.connect()
     if not _ready:
+        _migrate(c)
         c.executescript(SCHEMA)
         c.commit()
         _ready = True
@@ -109,6 +171,53 @@ def normalise_email(email: str) -> str:
     if not EMAIL_RE.match(email) or len(email) > 254:
         raise AuthError("That does not look like a valid email address.")
     return email
+
+
+def default_country_code() -> str:
+    """Read at call time so .env loading order and tests both work."""
+    cc = (os.environ.get("PG_DEFAULT_COUNTRY_CODE") or "+91").strip()
+    return cc if cc.startswith("+") else "+" + cc
+
+
+def normalise_phone(phone: str) -> str:
+    """To E.164, so the same handset always maps to the same account.
+
+    '98765 43210', '098765-43210' and '+91 98765 43210' are one number, and
+    storing them as written would let a single person create three accounts
+    and see none of their own history.
+    """
+    cleaned = re.sub(r"[\s\-().]", "", (phone or "").strip())
+    if cleaned.startswith("00"):                 # international access prefix
+        cleaned = "+" + cleaned[2:]
+    if not cleaned.startswith("+"):
+        cleaned = default_country_code() + cleaned.lstrip("0")   # trunk prefix
+    if not PHONE_RE.match(cleaned):
+        raise AuthError("That does not look like a valid phone number. Include "
+                        "the country code, for example +91 98765 43210.")
+    return cleaned
+
+
+def normalise_destination(value: str, channel: str | None = None) -> tuple[str, str]:
+    """Returns (destination, channel), detecting the channel when not told."""
+    value = (value or "").strip()
+    if not value:
+        raise AuthError("Enter your email address or phone number.")
+    if channel not in (None, "", "email", "sms"):
+        raise AuthError("Unknown sign-in channel.")
+    if not channel:
+        channel = "email" if "@" in value else "sms"
+    if channel == "email":
+        return normalise_email(value), "email"
+    return normalise_phone(value), "sms"
+
+
+def mask_destination(destination: str, channel: str) -> str:
+    """For display and logs: enough to recognise, not enough to harvest."""
+    if channel == "email":
+        name, _, domain = destination.partition("@")
+        head = name[:2] if len(name) > 3 else name[:1]
+        return f"{head}{'*' * max(3, len(name) - len(head))}@{domain}"
+    return f"{destination[:3]}{'*' * max(3, len(destination) - 6)}{destination[-3:]}"
 
 
 def _hash(value: str, salt: str) -> str:
@@ -132,6 +241,16 @@ def get_user_by_email(email: str) -> dict | None:
     return _user(row) if row else None
 
 
+def get_user_by_phone(phone: str) -> dict | None:
+    row = conn().execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone()
+    return _user(row) if row else None
+
+
+def get_user_by_destination(destination: str, channel: str) -> dict | None:
+    return (get_user_by_email(destination) if channel == "email"
+            else get_user_by_phone(destination))
+
+
 def get_user(user_id: str) -> dict | None:
     row = conn().execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return _user(row) if row else None
@@ -148,22 +267,53 @@ def _user(row: sqlite3.Row) -> dict:
     return d
 
 
-def ensure_user(email: str) -> dict:
+def ensure_user(destination: str, channel: str = "email") -> dict:
     c = conn()
-    existing = get_user_by_email(email)
+    existing = get_user_by_destination(destination, channel)
     if existing:
         return existing
     # the first account created on a machine is its owner
     first = c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
     uid = uuid.uuid4().hex[:16]
-    c.execute(
-        "INSERT INTO users (id, email, display_name, created_at, is_owner) "
-        "VALUES (?,?,?,?,?)",
-        (uid, email, email.split("@")[0], time.time(), 1 if first else 0),
-    )
+    # Two explicit statements rather than interpolating a column name into SQL;
+    # this is an auth path and should read as obviously safe.
+    if channel == "email":
+        c.execute(
+            "INSERT INTO users (id, email, display_name, created_at, is_owner) "
+            "VALUES (?,?,?,?,?)",
+            (uid, destination, destination.split("@")[0], time.time(),
+             1 if first else 0),
+        )
+    else:
+        c.execute(
+            "INSERT INTO users (id, phone, display_name, created_at, is_owner) "
+            "VALUES (?,?,?,?,?)",
+            (uid, destination, destination, time.time(), 1 if first else 0),
+        )
     c.commit()
-    store.record_event("auth", f"New account created for {email}", severity="info")
-    return get_user_by_email(email)   # type: ignore[return-value]
+    store.record_event("auth", "New account created for "
+                       + mask_destination(destination, channel), severity="info")
+    return get_user_by_destination(destination, channel)   # type: ignore[return-value]
+
+
+def link_identifier(user_id: str, destination: str, channel: str) -> dict:
+    """Add the other identifier to an existing account.
+
+    Signing in by phone and later by email would otherwise produce two
+    unconnected accounts with separate history.
+    """
+    taken = get_user_by_destination(destination, channel)
+    if taken and taken["id"] != user_id:
+        raise AuthError("That is already linked to another account.")
+    c = conn()
+    if channel == "email":
+        c.execute("UPDATE users SET email=? WHERE id=?", (destination, user_id))
+    else:
+        c.execute("UPDATE users SET phone=? WHERE id=?", (destination, user_id))
+    c.commit()
+    store.record_event("auth", f"{channel} identifier linked to an account",
+                       severity="info", data={"user_id": user_id})
+    return get_user(user_id) or {}
 
 
 def set_display_name(user_id: str, name: str) -> None:
@@ -219,17 +369,20 @@ def consent_owner() -> dict | None:
 # --------------------------------------------------------------------------
 # one-time codes
 # --------------------------------------------------------------------------
-def request_code(email: str, ip: str | None = None) -> tuple[str, dict]:
-    """Create a one-time code. Returns (code, info). The caller emails the code —
-    it is never persisted in plaintext and never returned to the browser in
-    production mode."""
-    email = normalise_email(email)
+def request_code(destination: str, ip: str | None = None,
+                 channel: str | None = None) -> tuple[str, dict]:
+    """Create a one-time code for an email address or a phone number.
+
+    Returns (code, info). The caller delivers the code; it is never persisted
+    in plaintext and never returned to the browser in production mode.
+    """
+    destination, channel = normalise_destination(destination, channel)
     c = conn()
     now = time.time()
 
     last = c.execute(
-        "SELECT created_at FROM otp_codes WHERE email=? ORDER BY created_at DESC LIMIT 1",
-        (email,),
+        "SELECT created_at FROM otp_codes WHERE destination=? "
+        "ORDER BY created_at DESC LIMIT 1", (destination,),
     ).fetchone()
     if last and now - last["created_at"] < RESEND_COOLDOWN:
         wait = int(RESEND_COOLDOWN - (now - last["created_at"]))
@@ -237,12 +390,13 @@ def request_code(email: str, ip: str | None = None) -> tuple[str, dict]:
                         status=429, retry_after=wait)
 
     hour_ago = now - 3600
-    n_email = c.execute(
-        "SELECT COUNT(*) FROM otp_codes WHERE email=? AND created_at>?",
-        (email, hour_ago)).fetchone()[0]
-    if n_email >= MAX_PER_HOUR_EMAIL:
-        raise AuthError("Too many codes requested for this address. Try again later.",
-                        status=429, retry_after=900)
+    n_dest = c.execute(
+        "SELECT COUNT(*) FROM otp_codes WHERE destination=? AND created_at>?",
+        (destination, hour_ago)).fetchone()[0]
+    if n_dest >= MAX_PER_HOUR_EMAIL:
+        raise AuthError("Too many codes requested for this "
+                        + ("address" if channel == "email" else "number")
+                        + ". Try again later.", status=429, retry_after=900)
     if ip:
         n_ip = c.execute(
             "SELECT COUNT(*) FROM otp_codes WHERE request_ip=? AND created_at>?",
@@ -251,35 +405,48 @@ def request_code(email: str, ip: str | None = None) -> tuple[str, dict]:
             raise AuthError("Too many sign-in attempts from this device. Try again later.",
                             status=429, retry_after=900)
 
-    # invalidate anything still outstanding for this address
-    c.execute("UPDATE otp_codes SET consumed=1 WHERE email=? AND consumed=0", (email,))
+    # invalidate anything still outstanding for this destination
+    c.execute("UPDATE otp_codes SET consumed=1 WHERE destination=? AND consumed=0",
+              (destination,))
 
     code = _generate_code()
     salt = secrets.token_hex(16)
     c.execute(
-        "INSERT INTO otp_codes (id, email, code_hash, salt, created_at, expires_at, request_ip) "
-        "VALUES (?,?,?,?,?,?,?)",
-        (uuid.uuid4().hex[:16], email, _hash(code, salt), salt, now, now + CODE_TTL, ip),
+        "INSERT INTO otp_codes (id, destination, channel, code_hash, salt, "
+        "created_at, expires_at, request_ip) VALUES (?,?,?,?,?,?,?,?)",
+        (uuid.uuid4().hex[:16], destination, channel, _hash(code, salt), salt,
+         now, now + CODE_TTL, ip),
     )
     c.commit()
-    return code, {"email": email, "expires_in": CODE_TTL, "resend_after": RESEND_COOLDOWN}
+    return code, {"destination": destination, "channel": channel,
+                  "masked": mask_destination(destination, channel),
+                  # kept for callers written against the email-only API
+                  "email": destination if channel == "email" else None,
+                  "expires_in": CODE_TTL, "resend_after": RESEND_COOLDOWN}
 
 
-def verify_code(email: str, code: str, user_agent: str | None = None) -> dict:
-    """Check a code and, on success, create a session. Returns
-    {token, expires_at, user}."""
-    email = normalise_email(email)
+def consume_code(destination: str, code: str,
+                 channel: str | None = None) -> tuple[str, str]:
+    """Check a one-time code and burn it. Returns (destination, channel).
+
+    Separate from verify_code so that linking a second identifier runs exactly
+    the same expiry, attempt-counting and constant-time comparison rather than
+    a second, weaker copy of them.
+    """
+    destination, channel = normalise_destination(destination, channel)
     code = (code or "").strip().replace(" ", "").replace("-", "")
     if not code.isdigit() or len(code) != 6:
-        raise AuthError("Enter the 6-digit code from your email.")
+        raise AuthError("Enter the 6-digit code we sent you.")
 
     c = conn()
     row = c.execute(
-        "SELECT * FROM otp_codes WHERE email=? AND consumed=0 "
-        "ORDER BY created_at DESC LIMIT 1", (email,),
+        "SELECT * FROM otp_codes WHERE destination=? AND consumed=0 "
+        "ORDER BY created_at DESC LIMIT 1", (destination,),
     ).fetchone()
     if row is None:
-        raise AuthError("No active code for this address. Request a new one.")
+        raise AuthError("No active code for this "
+                        + ("address" if channel == "email" else "number")
+                        + ". Request a new one.")
     if time.time() > row["expires_at"]:
         c.execute("UPDATE otp_codes SET consumed=1 WHERE id=?", (row["id"],))
         c.commit()
@@ -300,14 +467,25 @@ def verify_code(email: str, code: str, user_agent: str | None = None) -> dict:
 
     c.execute("UPDATE otp_codes SET consumed=1 WHERE id=?", (row["id"],))
     c.commit()
+    return destination, channel
 
-    user = ensure_user(email)
+
+def verify_code(destination: str, code: str, user_agent: str | None = None,
+                channel: str | None = None) -> dict:
+    """Check a code and, on success, create a session. Returns
+    {token, expires_at, user}."""
+    destination, channel = consume_code(destination, code, channel)
+    c = conn()
+    user = ensure_user(destination, channel)
     c.execute("UPDATE users SET last_login_at=? WHERE id=?", (time.time(), user["id"]))
     c.commit()
     session = create_session(user["id"], user_agent)
-    store.record_event("auth", f"{email} signed in", severity="info",
-                       data={"user_id": user["id"]})
-    return {**session, "user": public_user(get_user(user["id"]) or user)}
+    store.record_event(
+        "auth", f"{mask_destination(destination, channel)} signed in by "
+                f"{'email' if channel == 'email' else 'text message'}",
+        severity="info", data={"user_id": user["id"], "channel": channel})
+    return {**session, "channel": channel,
+            "user": public_user(get_user(user["id"]) or user)}
 
 
 # --------------------------------------------------------------------------
@@ -378,7 +556,9 @@ def public_user(user: dict) -> dict[str, Any]:
     """The shape the browser is allowed to see."""
     return {
         "id": user["id"],
-        "email": user["email"],
+        "email": user.get("email"),
+        "phone": user.get("phone"),
+        "identifier": user.get("email") or user.get("phone"),
         "display_name": user.get("display_name"),
         "created_at": user.get("created_at"),
         "last_login_at": user.get("last_login_at"),

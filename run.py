@@ -19,9 +19,51 @@ import threading
 import time
 import webbrowser
 
+# Windows consoles default to cp1252, which cannot encode the ✓/· marks and
+# banner this script prints. Fixes every print here, not just one.
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.join(ROOT, "backend")
 sys.path.insert(0, BACKEND)
+
+ENV_FILE = os.path.join(ROOT, ".env")
+
+
+def load_env(path: str = ENV_FILE) -> list[str]:
+    """Read KEY=VALUE lines from .env into os.environ.
+
+    Without this the PG_SMTP_* credentials have to be re-exported in every new
+    shell, which is why sign-in codes kept falling back to dev mode. A real
+    environment variable always wins, so an explicit export still overrides the
+    file. stdlib only — no python-dotenv dependency for 15 lines of parsing.
+    """
+    if not os.path.exists(path):
+        return []
+    loaded = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if line.startswith("export "):      # tolerate pasted bash syntax
+                    line = line[7:].strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]             # strip matching quotes only
+                if key and key not in os.environ:
+                    os.environ[key] = value
+                    loaded.append(key)
+    except OSError as exc:
+        print(f"  could not read {path}: {exc}")
+    return loaded
 
 BANNER = r"""
    ___  _                 _               ___                     _
@@ -158,6 +200,136 @@ def agent_only() -> int:
     return agent_main()
 
 
+def test_email(to: str) -> int:
+    """Send one real sign-in code so delivery is proven before a live demo."""
+    import secrets
+
+    from auth import mailer
+
+    print(BANNER)
+    cfg = mailer.config_summary()
+    print("  Email delivery configuration")
+    print("  " + "-" * 56)
+    print(f"   mode : {cfg['mode']}")
+    print(f"   host : {cfg['host'] or 'not set'}")
+    print(f"   port : {cfg['port']}")
+    print(f"   from : {cfg['from'] or 'not set'}")
+    if cfg["missing"]:
+        print(f"   missing : {', '.join(cfg['missing'])}")
+    print("  " + "-" * 56)
+
+    if not cfg["configured"]:
+        print("\n  SMTP is not configured, so codes only print to this console.")
+        print("  Missing: " + ", ".join(cfg["missing"]))
+        print(f"\n  Put them in {ENV_FILE}")
+        print("  Copy .env.example to .env and fill in the four values.")
+        print("  Gmail needs an app password, not your account password.\n")
+        print("  For the hosted website, set these on the Render backend service,")
+        print("  not in Vercel frontend settings or your local .env file.\n")
+        return 1
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    print(f"\n  Sending a test code to {to} …")
+    result = mailer.send_code(to, code, 600)
+    if result["delivered"]:
+        print(f"\n  Delivered. Check {to} for code {code}.")
+        print("  Sign-in codes will now arrive by email.\n")
+        return 0
+
+    print(f"\n  Not delivered. Mode: {result['mode']}")
+    print(f"  {result.get('note', '')}")
+    if result.get("error"):
+        print(f"  SMTP response: {result['error']}")
+    print("\n  Common causes:")
+    print("   · Gmail rejects account passwords. Generate an app password at")
+    print("     myaccount.google.com/apppasswords, which needs 2-step verification on.")
+    print("   · Wrong port. Use 587 for STARTTLS or 465 for implicit TLS.")
+    print("   · A firewall or hosting provider blocking outbound SMTP.\n")
+    return 1
+
+
+def test_sms(to: str) -> int:
+    """Send one real sign-in code by SMS so delivery is proven before a demo."""
+    import secrets
+
+    from auth import service as auth
+    from auth import sms
+
+    print(BANNER)
+    cfg = sms.config_summary()
+    print("  Text message delivery configuration")
+    print("  " + "-" * 56)
+    print(f"   mode     : {cfg['mode']}")
+    print(f"   provider : {cfg['provider'] or 'not set'}")
+    print(f"   from     : {cfg['from'] or 'n/a for this provider'}")
+    print(f"   default country code : {auth.default_country_code()}")
+    print("  " + "-" * 56)
+
+    try:
+        number = auth.normalise_phone(to)
+    except auth.AuthError as exc:
+        print(f"\n  {exc}\n")
+        return 1
+    print(f"\n  {to}  normalises to  {number}")
+
+    if not cfg["configured"]:
+        print("\n  No SMS gateway is configured, so codes only print to this console.")
+        print("  Phone sign-in still works that way, which is enough for a local demo.")
+        print(f"\n  To send real texts, set PG_SMS_PROVIDER in {ENV_FILE}")
+        print("  to twilio, fast2sms or http, with that provider's credentials.")
+        print("  See .env.example for the free options.\n")
+        return 1
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    print(f"  Sending a test code to {number} via {cfg['provider']} …")
+    result = sms.send_code(number, code, 600)
+    if result["delivered"]:
+        print(f"\n  Delivered. Check {number} for code {code}.\n")
+        return 0
+
+    print(f"\n  Not delivered. Mode: {result['mode']}")
+    print(f"  {result.get('note', '')}")
+    print("\n  Common causes:")
+    print("   · A Twilio trial account may only text numbers you have verified")
+    print("     in the Twilio console.")
+    print("   · Fast2SMS sends only to Indian 10-digit numbers.")
+    print("   · Indian bulk routes need DLT registration; the Fast2SMS OTP route")
+    print("     does not.\n")
+    return 1
+
+
+def test_alert() -> int:
+    """Fire one scam alert through every channel, to prove notifications work."""
+    from monitor import notify
+
+    print(BANNER)
+    level = notify.alert_threshold()
+    to = notify._recipient()
+    print("  Scam alert configuration")
+    print("  " + "-" * 56)
+    print(f"   desktop toasts : {'on' if notify._ENABLED else 'off (PG_NOTIFY=0)'}")
+    print(f"   alerts at      : {level} risk and above")
+    print(f"   email to       : {to or 'nobody — set PG_ALERT_EMAIL or grant consent'}")
+    print("  " + "-" * 56)
+
+    from auth import mailer
+    if not mailer.is_configured():
+        print("\n  SMTP is not configured, so only the desktop toast will fire.")
+        print("  Set the PG_SMTP_* values in .env to also get email alerts.")
+
+    print(f"\n  Firing a test {level}-risk alert …")
+    notify.scam_alert(level, "HIGH RISK", 87.0, "test",
+                      "Your account is suspended. Verify now to avoid closure.",
+                      ["urgency pressure", "authority impersonation",
+                       "credential request"])
+    time.sleep(4)        # alerts are fire-and-forget threads
+    print("\n  Sent. You should have seen a desktop notification.")
+    if mailer.is_configured() and to:
+        print(f"  An alert email should be arriving at {to}.")
+    print()
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="PhantomGuard")
     ap.add_argument("--port", type=int, default=8000)
@@ -168,8 +340,26 @@ def main() -> int:
     ap.add_argument("--full", action="store_true", help="with --setup: also install torch")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--agent-only", action="store_true", help="headless 24/7 agent")
+    ap.add_argument("--test-email", metavar="ADDRESS",
+                    help="send one real sign-in code to prove SMTP works")
+    ap.add_argument("--test-sms", metavar="NUMBER",
+                    help="send one real sign-in code by SMS to prove it works")
+    ap.add_argument("--test-alert", action="store_true",
+                    help="fire one scam alert to prove notifications work")
     args = ap.parse_args()
 
+    # Before anything reads os.environ — app.py and auth/service.py both read
+    # their settings at import time.
+    loaded = load_env()
+    if loaded:
+        print(f"  loaded {len(loaded)} setting(s) from .env: {', '.join(loaded)}")
+
+    if args.test_email:
+        return test_email(args.test_email)
+    if args.test_sms:
+        return test_sms(args.test_sms)
+    if args.test_alert:
+        return test_alert()
     if args.setup:
         return setup(full=args.full)
     if args.check:

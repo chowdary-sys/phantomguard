@@ -1,4 +1,4 @@
-/* PhantomGuard — in-app assistant panel */
+/* PhantomGuard - in-app assistant panel */
 
 const Assistant = (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -9,7 +9,7 @@ const Assistant = (() => {
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /** Minimal, safe markdown: bold, code, and line breaks. Everything is
-   *  escaped first — model output is never injected as HTML. */
+   *  escaped first - model output is never injected as HTML. */
   function fmt(text) {
     return esc(text)
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
@@ -26,7 +26,7 @@ const Assistant = (() => {
     el.id = 'assistant';
     el.innerHTML = `
       <button id="ai-fab" title="Ask PhantomGuard">
-        <span class="fab-core">✦</span><span class="fab-ring"></span>
+        <span class="fab-core">AI</span>
       </button>
       <section id="ai-panel" hidden>
         <header class="ai-head">
@@ -44,10 +44,10 @@ const Assistant = (() => {
         <div class="ai-suggest" id="ai-suggest"></div>
         <form class="ai-input" id="ai-form">
           <textarea id="ai-text" rows="1" placeholder="Ask anything, or paste a message to check…"></textarea>
-          <button type="submit" id="ai-send" title="Send">➤</button>
+          <button type="submit" id="ai-send" title="Send">Send</button>
         </form>
         <div class="ai-foot">Runs on your own API key. PhantomGuard's detectors produce
-          every score — the assistant only explains them.</div>
+          every score - the assistant only explains them.</div>
       </section>`;
     document.body.appendChild(el);
     wire();
@@ -56,7 +56,9 @@ const Assistant = (() => {
   function wire() {
     if (state.wired) return;
     state.wired = true;
-    $('#ai-fab').addEventListener('click', toggle);
+    // Must not forward the click Event into toggle(force) - a MouseEvent is
+    // truthy, so the panel would open and never close from this button.
+    $('#ai-fab').addEventListener('click', () => toggle());
     $('#ai-close').addEventListener('click', () => toggle(false));
     $('#ai-clear').addEventListener('click', reset);
     $('#ai-form').addEventListener('submit', (e) => { e.preventDefault(); send(); });
@@ -84,7 +86,7 @@ const Assistant = (() => {
       state.info = await API.assistantStatus();
       state.ready = state.info.ready;
       $('#ai-model').textContent = state.ready
-        ? `${state.info.label || state.info.provider} · ${state.info.model || 'default'}`
+        ? `${state.info.label || state.info.provider} · automatic model`
         : 'no API key connected';
       $('#ai-fab').classList.toggle('dim', !state.ready);
       renderSuggestions();
@@ -106,29 +108,30 @@ const Assistant = (() => {
     const body = $('#ai-body');
     body.innerHTML = state.ready
       ? bubble('assistant',
-          "Hi — I'm here to explain what PhantomGuard finds and tell you what to do "
+          "Hi - I'm here to explain what PhantomGuard finds and tell you what to do "
           + "about it.\n\nPaste a suspicious message and I'll run it through the "
           + "detectors and walk you through the result, or ask me about anything "
           + "on screen.")
       : `<div class="ai-setup">
-           <div class="ai-setup-ico">🔑</div>
+           <div class="ai-setup-ico" aria-hidden="true">KEY</div>
            <strong>Connect an AI provider</strong>
-           <p>The assistant runs on <b>your own</b> API key — OpenAI, Anthropic, Gemini,
-              Groq, OpenRouter, or a local Ollama model with no key at all. Your key is
-              encrypted on this device and used only for your own requests.</p>
+           <p>The assistant can use an API key from OpenAI, Anthropic, Gemini, Groq,
+              or OpenRouter, or a local Ollama model. You can connect multiple
+              providers; PhantomGuard retries the remaining providers if one fails.
+              Stored keys are encrypted on this device.</p>
            <button class="btn primary small" id="ai-goto-keys">Add an API key</button>
          </div>`;
     const go = $('#ai-goto-keys');
     if (go) go.addEventListener('click', () => {
       toggle(false);
       App.go('settings');
-      setTimeout(() => $('#keys-card')?.scrollIntoView({ behavior: 'smooth' }), 260);
+      setTimeout(() => $('#keys-card')?.scrollIntoView({ behavior: 'instant' }), 260);
     });
   }
 
   function bubble(role, text, cls = '') {
     return `<div class="ai-msg ${role} ${cls}">${
-      role === 'assistant' ? '<span class="ai-avatar sm">✦</span>' : ''
+      role === 'assistant' ? '<span class="ai-avatar sm">AI</span>' : ''
     }<div class="ai-text">${fmt(text)}</div></div>`;
   }
 
@@ -137,7 +140,7 @@ const Assistant = (() => {
     return `<div class="ai-scan ${esc(lvl)}">
       <div class="ai-scan-score">${Math.round(ev.seps ?? 0)}</div>
       <div><strong>${esc(ev.label || '')}</strong>
-        <small>I ran that through the detectors — SEPS ${Math.round(ev.seps ?? 0)}/100</small></div>
+        <small>I ran that through the detectors - SEPS ${Math.round(ev.seps ?? 0)}/100</small></div>
       ${ev.scan_id ? `<button class="linkish" data-open-scan="${esc(ev.scan_id)}">full report</button>` : ''}
     </div>`;
   }

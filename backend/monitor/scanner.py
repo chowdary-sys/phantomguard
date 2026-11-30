@@ -17,7 +17,7 @@ from modules.video_module import get_detector as video_detector
 from modules.voice_module import get_detector as voice_detector
 
 from .bus import bus
-from .notify import notify
+from .notify import scam_alert
 
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wma",
              ".amr", ".3gp", ".aiff", ".webm"}
@@ -133,18 +133,23 @@ def scan(
             "indicators": [i.get("name") for i in fused.top_indicators][:4],
         })
 
-    if fused.level in ("high", "medium") and source != "manual":
-        severity = "critical" if fused.level == "high" else "warning"
-        msg = f"{fused.label} ({fused.seps:.0f}/100) detected in {source}: {display}"
-        store.record_event("threat", msg, watcher=source, severity=severity,
-                           data={"scan_id": scan_id, "seps": fused.seps})
-        bus.publish("alert", {"scan_id": scan_id, "severity": severity,
-                              "message": msg, "seps": fused.seps,
-                              "level": fused.level, "title": display,
-                              "source": source})
-        if fused.level == "high":
-            notify("PhantomGuard — HIGH RISK detected",
-                   f"{display}\nSEPS {fused.seps:.0f}/100 · {source}")
+    # A manual scan needs no alert: the user is already looking at the verdict.
+    if source != "manual":
+        if fused.level in ("high", "medium"):
+            severity = "critical" if fused.level == "high" else "warning"
+            msg = (f"{fused.label} ({fused.seps:.0f}/100) detected in "
+                   f"{source}: {display}")
+            store.record_event("threat", msg, watcher=source, severity=severity,
+                               data={"scan_id": scan_id, "seps": fused.seps})
+            bus.publish("alert", {"scan_id": scan_id, "severity": severity,
+                                  "message": msg, "seps": fused.seps,
+                                  "level": fused.level, "title": display,
+                                  "source": source})
+        # Desktop toast plus email, so a detection still reaches the user when
+        # they are away from the machine. Governed by PG_ALERT_LEVEL alone,
+        # which defaults to high, so this stays quiet unless it matters.
+        scam_alert(fused.level, fused.label, fused.seps, source, display,
+                   [i.get("name") for i in fused.top_indicators][:4])
 
     return payload
 

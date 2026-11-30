@@ -1,10 +1,62 @@
-/* PhantomGuard — sign-in gate and permission screen */
+/* PhantomGuard - sign-in gate and permission screen */
 
 const Auth = (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-  const state = { email: '', config: null, terms: null, user: null, resendAt: 0 };
+  const state = { destination: '', channel: 'sms', config: null, terms: null,
+                  user: null, resendAt: 0 };
+
+  /** Email or phone: everything downstream reads from one place. */
+  function setChannel(channel) {
+    state.channel = channel === 'sms' ? 'sms' : 'email';
+    $$('#auth-tabs .auth-tab').forEach((b) => {
+      const on = b.dataset.channel === state.channel;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    $('#field-email').hidden = state.channel !== 'email';
+    $('#field-phone').hidden = state.channel !== 'sms';
+    $('#auth-card [data-step="email"] h2').textContent =
+      state.channel === 'sms' ? 'Sign in with your phone' : 'Sign in with your email';
+    $('#auth-card [data-step="email"] p').textContent =
+      state.channel === 'sms'
+        ? "We'll text you a one-time code. No password to remember, none to leak."
+        : "We'll email you a one-time code. No password to remember, none to leak.";
+    $('#btn-send-code').textContent =
+      state.channel === 'sms' ? 'Text me a sign-in code' : 'Email me a sign-in code';
+    $('#auth-error').hidden = true;
+    const input = state.channel === 'sms' ? $('#auth-phone') : $('#auth-email');
+    setTimeout(() => input.focus(), 50);
+    renderModeNote();
+  }
+
+  function currentValue() {
+    return (state.channel === 'sms' ? $('#auth-phone') : $('#auth-email'))
+      .value.trim();
+  }
+
+  /** Says honestly whether the current channel can really deliver. */
+  function renderModeNote() {
+    const el = $('#auth-mode-note');
+    if (!el) return;
+    const cfg = state.config;
+    if (!cfg) { el.textContent = ''; return; }
+    const sms = state.channel === 'sms';
+    if (sms ? cfg.sms_configured : cfg.smtp_configured) {
+      el.textContent = sms
+        ? 'Codes are sent by text message.'
+        : 'Codes are sent to your inbox.';
+      return;
+    }
+    const missing = sms
+      ? (cfg.sms_missing?.length ? cfg.sms_missing : ['PG_SMS_PROVIDER'])
+      : (cfg.smtp_missing?.length ? cfg.smtp_missing : ['PG_SMTP_*']);
+    el.textContent =
+      `No ${sms ? 'SMS gateway' : 'mail server'} is configured yet, so your code ` +
+      'will be shown here and printed to the server console. Set ' +
+      `${missing.join(', ')} for real delivery.`;
+  }
   let onSignedIn = () => {};
 
   /* ------------------------------------------------------------------ */
@@ -18,7 +70,10 @@ const Auth = (() => {
   function step(name) {
     $$('#auth-card .auth-step').forEach((s) => { s.hidden = s.dataset.step !== name; });
     $('#auth-error').hidden = true;
-    if (name === 'email') setTimeout(() => $('#auth-email')?.focus(), 60);
+    if (name === 'email') {
+      const input = state.channel === 'sms' ? $('#auth-phone') : $('#auth-email');
+      setTimeout(() => input?.focus(), 60);
+    }
     if (name === 'code') setTimeout(() => $$('#otp-row input')[0]?.focus(), 60);
   }
 
@@ -41,30 +96,46 @@ const Auth = (() => {
   }
 
   /* ------------------------------------------------------------------ */
-  async function sendCode() {
-    const email = $('#auth-email').value.trim();
-    if (!email || !/^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$/.test(email)) {
-      return fail('Enter a valid email address.');
+  /** `explicit` lets Resend target the destination the server already
+   *  confirmed, rather than re-reading a field the user may have edited. */
+  async function sendCode(explicit) {
+    const value = explicit || currentValue();
+    if (state.channel === 'email') {
+      if (!/^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$/.test(value)) {
+        return fail('Enter a valid email address.');
+      }
+    } else if (value.replace(/[^\d]/g, '').length < 8) {
+      // Loose on purpose: the server normalises to E.164 and is the authority.
+      return fail('Enter a valid phone number with its country code.');
     }
     const btn = $('#btn-send-code');
     btn.disabled = true;
     btn.textContent = 'Sending…';
     try {
-      const r = await API.requestCode(email);
-      state.email = r.email;
-      $('#auth-sent-to').textContent = r.email;
+      const r = await API.requestCode(value, state.channel);
+      state.destination = r.destination;
+      state.channel = r.channel;
+      $('#auth-sent-to').textContent = r.destination;
       $('#auth-ttl').textContent = Math.round(r.expires_in / 60);
+      $('#auth-code-head').textContent =
+        r.channel === 'sms' ? 'Check your phone' : 'Check your email';
+      $('#auth-back').textContent =
+        r.channel === 'sms' ? '← change number' : '← change email';
       step('code');
       clearOtp();
       startResendTimer(r.resend_after || 45);
 
       const dev = $('#dev-code');
       if (r.dev_code) {
+        const what = r.channel === 'sms'
+          ? ['no SMS gateway is configured', 'PG_SMS_PROVIDER',
+             'send real text messages']
+          : ['SMTP is not configured', 'PG_SMTP_*', 'send real email'];
         dev.hidden = false;
         dev.innerHTML =
-          `<strong>Dev mode — SMTP is not configured</strong>
+          `<strong>Dev mode - ${what[0]}</strong>
            <span>Your code is <code>${r.dev_code}</code>. It was also printed to the
-           server console. Set the <code>PG_SMTP_*</code> variables to send real email.</span>`;
+           server console. Set <code>${what[1]}</code> to ${what[2]}.</span>`;
       } else {
         dev.hidden = true;
         if (!r.delivered && r.note) fail(r.note);
@@ -100,7 +171,7 @@ const Auth = (() => {
     $('#auth-busy-text').textContent = 'Verifying…';
     step('busy');
     try {
-      const r = await API.verifyCode(state.email, code);
+      const r = await API.verifyCode(state.destination, code, state.channel);
       API.setToken(r.token);
       state.user = r.user;
       await afterSignIn(r.user);
@@ -225,37 +296,25 @@ const Auth = (() => {
     });
   }
 
-  async function paintGateFacts() {
-    try {
-      const e = await API.publicEngines();
-      const L = e.layers;
-      $('#gl-text').textContent =
-        `${L.text.rules} manipulation techniques${L.text.bert ? ' · BERT' : ''}` +
-        (L.text.statistical ? ' · trained model' : '');
-      $('#gl-voice').textContent =
-        L.voice.neural ? 'wav2vec2 + acoustic forensics' : 'acoustic forensics';
-      $('#gl-video').textContent =
-        L.video.neural ? 'neural classifier + forensics' : 'frame forensics';
-
-      const m = e.text_metrics;
-      if (m) {
-        $('#gate-metrics').innerHTML = `
-          <div><strong>${(m.accuracy * 100).toFixed(1)}%</strong><span>text accuracy</span></div>
-          <div><strong>${m.roc_auc.toFixed(3)}</strong><span>ROC-AUC</span></div>
-          <div><strong>${(m.train_samples || 0).toLocaleString()}</strong><span>real scam samples</span></div>`;
-      }
-    } catch (_) {}
-  }
-
   /* ------------------------------------------------------------------ */
   async function init(signedInCallback) {
     onSignedIn = signedInCallback || (() => {});
     wireOtpInputs();
 
-    $('#btn-send-code').addEventListener('click', sendCode);
-    $('#auth-email').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCode(); });
+    // Arrow wrappers on purpose: passing these functions directly hands them
+    // the click Event as their first argument.
+    $('#btn-send-code').addEventListener('click', () => sendCode());
+    ['#auth-email', '#auth-phone'].forEach((sel) => {
+      $(sel).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') sendCode();
+      });
+    });
+    $$('#auth-tabs .auth-tab').forEach((b) => {
+      b.addEventListener('click', () => setChannel(b.dataset.channel));
+    });
     $('#btn-verify').addEventListener('click', verify);
-    $('#btn-resend').addEventListener('click', sendCode);
+    $('#btn-resend').addEventListener('click',
+                                     () => sendCode(state.destination || undefined));
     $('#auth-back').addEventListener('click', () => { step('email'); });
     $('#btn-consent-grant').addEventListener('click', grantConsent);
     $('#btn-consent-skip').addEventListener('click', skipConsent);
@@ -264,11 +323,14 @@ const Auth = (() => {
 
     try { state.config = await API.authConfig(); } catch (_) {}
     if (state.config) {
-      $('#auth-mode-note').innerHTML = state.config.smtp_configured
-        ? '✉️ Codes are sent to your inbox.'
-        : '⚙️ SMTP is not configured yet — your code will be shown here and printed ' +
-          'to the server console, so you can try it right away.';
+      const cc = state.config.default_country_code;
+      if (cc) {
+        $('#auth-phone').placeholder = `${cc} 98765 43210`;
+        $('#phone-hint').textContent =
+          `Include your country code, or we'll assume ${cc}.`;
+      }
     }
+    setChannel('sms');
 
     if (API.token) {
       try {
@@ -281,8 +343,6 @@ const Auth = (() => {
     }
     showScreen('gate');
     step('email');
-    paintGateFacts();
-    Scenes.gate($('#gate-canvas'));
   }
 
   return { init, signOut, showScreen, renderConsent, get user() { return state.user; },

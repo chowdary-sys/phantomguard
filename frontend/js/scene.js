@@ -1,4 +1,4 @@
-/* PhantomGuard — Three.js scenes
+/* PhantomGuard - Three.js scenes
    1. Background particle drift (whole page)
    2. Hero: shield core + orbiting threat network + scanning plane
    3. Live radar: sweeping disc with watcher rings and threat blips
@@ -70,11 +70,6 @@ const Scenes = (() => {
     addEventListener('resize', resize);
 
     let mx = 0, my = 0;
-    addEventListener('pointermove', (e) => {
-      mx = (e.clientX / innerWidth - 0.5) * 2;
-      my = (e.clientY / innerHeight - 0.5) * 2;
-    });
-
     const s = {
       visible: true,
       tick(dt) {
@@ -104,7 +99,7 @@ const Scenes = (() => {
     camera.position.set(0, 0, 17.5);
 
     // The shield sits behind the headline, so it is scaled down and pushed
-    // back — it should read as an ambient backdrop, never compete with the text.
+    // back - it should read as an ambient backdrop, never compete with the text.
     const root = new THREE.Group();
     root.scale.setScalar(0.92);
     scene.add(root);
@@ -220,12 +215,6 @@ const Scenes = (() => {
     addEventListener('resize', resize);
 
     let mx = 0, my = 0;
-    el.addEventListener('pointermove', (e) => {
-      const r = el.getBoundingClientRect();
-      mx = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      my = ((e.clientY - r.top) / r.height - 0.5) * 2;
-    });
-
     const s = {
       visible: true,
       tick(dt, t) {
@@ -389,7 +378,7 @@ const Scenes = (() => {
   }
 
   /* ----------------------------------------------------------------
-     Gate scene — the first thing anyone sees. A shield core inside three
+     Gate scene - the first thing anyone sees. A shield core inside three
      orbiting detection rings, standing on a perspective grid, with hostile
      traffic streaming in and breaking against it.
      ---------------------------------------------------------------- */
@@ -545,12 +534,6 @@ const Scenes = (() => {
     ro.observe(el);
 
     let mx = 0, my = 0;
-    el.addEventListener('pointermove', (e) => {
-      const r = el.getBoundingClientRect();
-      mx = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      my = ((e.clientY - r.top) / r.height - 0.5) * 2;
-    });
-
     const s = {
       visible: true,
       tick(dt, t) {
@@ -610,7 +593,7 @@ const Scenes = (() => {
   }
 
   /* ----------------------------------------------------------------
-     Portal banner — a calm, wide version of the shield for the signed-in
+     Portal banner - a calm, wide version of the shield for the signed-in
      landing strip. State-aware: green and steady when protected, amber and
      restless when monitoring is off.
      ---------------------------------------------------------------- */

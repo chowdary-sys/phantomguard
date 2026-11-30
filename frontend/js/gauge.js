@@ -1,4 +1,4 @@
-/* PhantomGuard — 3D SEPS gauge
+/* PhantomGuard - 3D SEPS gauge
    A tilted torus arc that fills to the score, with a tick ring, a marker that
    rides the arc, and an HTML value overlay in the centre.                   */
 
@@ -23,7 +23,7 @@ const Gauge = (() => {
       align-items:center;justify-content:center;pointer-events:none;z-index:2;text-align:center`;
     overlay.innerHTML = `
       <div class="g-val" style="font-size:${opts.big ? 46 : 38}px;font-weight:800;
-        line-height:1;font-family:ui-monospace,Menlo,monospace;letter-spacing:-.02em">—</div>
+        line-height:1;font-family:ui-monospace,Menlo,monospace;letter-spacing:-.02em">-</div>
       <div class="g-max" style="font-size:11px;color:#5f6d90;margin-top:5px;
         letter-spacing:.12em">SEPS / 100</div>
       <div class="g-lab" style="font-size:12px;font-weight:700;margin-top:8px;
