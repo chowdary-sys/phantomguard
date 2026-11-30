@@ -64,9 +64,7 @@ UPLOADS = os.path.join(ROOT, "uploads")
 os.makedirs(UPLOADS, exist_ok=True)
 
 MAX_UPLOAD_MB = float(os.environ.get("PG_MAX_UPLOAD_MB", "200"))
-# Dev mode echoes the sign-in code back to the browser so the system works
-# before SMTP is configured. It is refused whenever real email is configured.
-DEV_ECHO = os.environ.get("PG_DEV_SHOW_CODE", "1") != "0"
+DEV_ECHO = auth.dev_code_echo_enabled()
 # Where Folder Guard looks when the user grants folder permission but has not
 # named a folder yet. Only the ones that actually exist are used.
 DEFAULT_WATCH_FOLDERS = [

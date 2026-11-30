@@ -37,6 +37,14 @@ RESEND_COOLDOWN = 45          # seconds between codes for one address
 MAX_PER_HOUR_EMAIL = 6
 MAX_PER_HOUR_IP = 20
 
+
+def dev_code_echo_enabled(env: dict[str, str] | None = None) -> bool:
+    """Keep local OTP echo convenient, but disable it on Render by default."""
+    settings = os.environ if env is None else env
+    default = "0" if settings.get("RENDER", "").lower() == "true" else "1"
+    return settings.get("PG_DEV_SHOW_CODE", default) != "0"
+
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$")
 # E.164: a leading +, a non-zero country code, 8 to 15 digits in total.
 PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
