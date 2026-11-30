@@ -14,9 +14,11 @@ Runs against a throwaway database, so it never touches storage/phantomguard.db.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
+from unittest.mock import patch
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -186,7 +188,8 @@ def test_code_rules_hold_on_both_channels() -> None:
 def test_sms_sender() -> None:
     print("\nsms sender")
     keys = ("PG_SMS_PROVIDER", "PG_TWILIO_SID", "PG_TWILIO_TOKEN",
-            "PG_TWILIO_FROM", "PG_FAST2SMS_KEY", "PG_SMS_URL")
+            "PG_TWILIO_FROM", "PG_FAST2SMS_KEY", "PG_FAST2SMS_OTP_ID",
+            "PG_SMS_URL", "PG_DEV_SHOW_CODE", "RENDER")
     previous = {key: os.environ.get(key) for key in keys}
     try:
         for key in keys:
@@ -206,13 +209,49 @@ def test_sms_sender() -> None:
 
         os.environ["PG_SMS_PROVIDER"] = "fast2sms"
         summary = sms.config_summary()
-        check(summary["missing"] == ["PG_FAST2SMS_KEY"],
-              "Fast2SMS setup reports its missing credential")
+        check(summary["missing"] == ["PG_FAST2SMS_KEY", "PG_FAST2SMS_OTP_ID"],
+              "Fast2SMS setup reports both required settings")
         os.environ["PG_FAST2SMS_KEY"] = "dummy"
-        check(sms.is_configured(), "fast2sms counts as configured with a key")
+        summary = sms.config_summary()
+        check(summary["missing"] == ["PG_FAST2SMS_OTP_ID"],
+              "Fast2SMS setup requires a Smart OTP template")
+        os.environ["PG_FAST2SMS_OTP_ID"] = "otp-template"
+        check(sms.is_configured(),
+              "Fast2SMS counts as configured with a key and template ID")
         ok, detail = sms._fast2sms("+15551234567", "123456")
         check(ok is False and "Indian" in detail,
               "fast2sms refuses a non-Indian number instead of silently failing")
+
+        with patch.object(
+            sms, "_post",
+            return_value=(200, '{"return":true,"status_code":200}'),
+        ) as post:
+            ok, _ = sms._fast2sms("+919876543210", "123456", 600)
+        url, data, headers = post.call_args.args
+        request = json.loads(data)
+        check(ok and url == "https://www.fast2sms.com/dev/otp/send"
+              and request == {
+                  "mobile": "9876543210",
+                  "otp_id": "otp-template",
+                  "otp_expiry": 10,
+                  "otp_length": 6,
+                  "otp": "123456",
+              } and headers["Content-Type"] == "application/json",
+              "Fast2SMS uses its current Smart OTP API")
+
+        os.environ["RENDER"] = "true"
+        os.environ["PG_DEV_SHOW_CODE"] = "0"
+        with patch.object(
+            sms, "_post",
+            return_value=(401, '{"return":false,"message":"Unauthorized"}'),
+        ), patch("builtins.print") as printed:
+            result = sms.send_code("+919876543210", "654321")
+        logs = " ".join(str(arg) for call in printed.call_args_list
+                        for arg in call.args)
+        check(result["delivered"] is False
+              and "654321" not in logs
+              and "not written to logs" in result["note"],
+              "hosted gateway failures do not print the OTP")
     finally:
         for key, value in previous.items():
             if value is None:

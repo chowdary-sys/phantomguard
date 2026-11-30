@@ -480,9 +480,10 @@
         <div class="card" id="settings-sms-card">
           <h3>SMS sign-in delivery</h3>
           <p id="settings-sms-status" class="muted">Checking SMS configuration…</p>
-          <p class="muted">For Fast2SMS, set <code>PG_SMS_PROVIDER=fast2sms</code> and
-            <code>PG_FAST2SMS_KEY</code> in the backend's local <code>.env</code>, then restart the backend.
-            Never share the API key in chat or browser forms.</p>
+          <p class="muted">Fast2SMS needs <code>PG_SMS_PROVIDER=fast2sms</code>,
+            <code>PG_FAST2SMS_KEY</code>, and <code>PG_FAST2SMS_OTP_ID</code> in the
+            backend environment. Create an approved Smart OTP template in Fast2SMS first.
+            Never share the API key in chat or app forms.</p>
         </div>
 
         <div class="card" id="keys-card">

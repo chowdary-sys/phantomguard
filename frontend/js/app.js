@@ -225,8 +225,8 @@ Harsha`,
       $('#profile-sms-status').textContent = authConfig.sms_configured
         ? `SMS delivery is configured through ${authConfig.sms_provider}.`
         : `SMS is not sending yet. ${authConfig.sms_provider || 'No provider'} is selected, `
-          + `but the backend is missing ${authConfig.sms_missing.join(', ')}. Add the credential in .env `
-          + 'and restart the backend to deliver codes to your phone.';
+          + `but the backend is missing ${authConfig.sms_missing.join(', ')}. Add the required settings `
+          + 'to the backend environment and restart or redeploy it.';
       paintSmsStatus(authConfig);
     } catch (e) {
       toast('Could not load profile', e.message, 'err');

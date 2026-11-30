@@ -140,8 +140,11 @@ settings do not configure the hosted service. Without a real gateway, developmen
 prints the code to the backend console and may echo it in the browser, but that is not
 real SMS delivery and must not be used for production accounts.
 
-For an Indian Fast2SMS account, set `PG_SMS_PROVIDER=fast2sms` and `PG_FAST2SMS_KEY`
-in the backend service environment. For Twilio, set `PG_SMS_PROVIDER=twilio`,
+For an Indian Fast2SMS account, create a Smart OTP template after adding your DLT
+entity, approved sender ID, and OTP content template in Fast2SMS. Then set
+`PG_SMS_PROVIDER=fast2sms`, `PG_FAST2SMS_KEY`, and `PG_FAST2SMS_OTP_ID` in the
+backend service environment. The API key must have Smart OTP access. For Twilio, set
+`PG_SMS_PROVIDER=twilio`,
 `PG_TWILIO_SID`, `PG_TWILIO_TOKEN`, and `PG_TWILIO_FROM`. The sign-in screen lists any
 missing SMS settings. Restart/redeploy the backend after adding them, then request a code
 using a number you control. Never paste gateway credentials into chat or frontend settings.
@@ -150,7 +153,7 @@ using a number you control. Never paste gateway credentials into chat or fronten
 |---|---|---|
 | none | unlimited | code prints to the console and shows on screen; fine for a demo |
 | Twilio | trial credit | a trial account may only text numbers you verified in its console |
-| Fast2SMS | pay as you go | India only, 10-digit numbers; its OTP route needs no DLT template |
+| Fast2SMS | pay as you go | India only, 10-digit numbers; needs approved DLT setup and a Smart OTP template |
 | `http` | depends | any gateway with a plain HTTP API, via a URL template |
 
 Set `PG_SMS_PROVIDER` plus that provider's credentials in `.env`, then check it:
