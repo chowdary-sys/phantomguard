@@ -110,20 +110,33 @@ class FaceFinder:
         self._cascade = None
         self._eye = None
         self._dnn = None
+        self._error: str | None = None
         self._init()
 
     def _init(self):
         try:
             import cv2
-            base = getattr(cv2.data, "haarcascades", "")
+            classifier = getattr(cv2, "CascadeClassifier", None)
+            if not callable(classifier):
+                self._error = (
+                    "This OpenCV build has no CascadeClassifier; install "
+                    "opencv-python-headless>=4.8,<5."
+                )
+                return
+            base = getattr(getattr(cv2, "data", None), "haarcascades", "")
             fc = os.path.join(base, "haarcascade_frontalface_default.xml")
             ec = os.path.join(base, "haarcascade_eye.xml")
             if os.path.exists(fc):
-                self._cascade = cv2.CascadeClassifier(fc)
+                self._cascade = classifier(fc)
+                if self._cascade.empty():
+                    self._cascade = None
+                    self._error = f"Could not load face cascade: {fc}"
+            else:
+                self._error = "OpenCV's frontal-face cascade file is missing."
             if os.path.exists(ec):
-                self._eye = cv2.CascadeClassifier(ec)
-        except Exception:
-            pass
+                self._eye = classifier(ec)
+        except Exception as exc:
+            self._error = f"Face detector initialization failed: {exc}"
 
     def detect(self, rgb: np.ndarray) -> list[tuple[int, int, int, int]]:
         if self._cascade is None:
@@ -137,7 +150,8 @@ class FaceFinder:
                 minSize=(max(40, rgb.shape[0] // 14), max(40, rgb.shape[0] // 14)),
             )
             return [tuple(int(v) for v in f) for f in faces]
-        except Exception:
+        except Exception as exc:
+            self._error = f"Face detection failed: {exc}"
             return []
 
     def eyes_in(self, rgb: np.ndarray, box: tuple[int, int, int, int]) -> int:
@@ -303,8 +317,9 @@ def analyze_frame(rgb: np.ndarray, finder: FaceFinder) -> dict:
 def score_forensics(frames: list[dict]) -> tuple[float, list[dict], dict]:
     """Aggregate per-frame descriptors into a 0-100 manipulation likelihood.
 
-    Thresholds are calibrated against measured genuine photographs (see
-    tools/calibrate_video.py). Two rules from the calibration:
+    Thresholds are heuristic starting points, not a validated accuracy claim.
+    Run tools/calibrate_video.py on independently labelled media from the target
+    environment before relying on them. Two safeguards are applied:
 
       * every rule is skipped when its feature is missing, and features are
         omitted for face crops too small to measure reliably — a small face is
@@ -331,11 +346,11 @@ def score_forensics(frames: list[dict]) -> tuple[float, list[dict], dict]:
             stats["frame_spectral_anomaly"] = round(m, 4)
             if m > 0.42:
                 add(30, "Synthetic image statistics",
-                    f"Frequency-domain residual {m:.3f} is well outside the range of "
-                    "camera-captured imagery — the frame looks generated.", "high")
+                    f"Frequency-domain residual {m:.3f} is well outside the reference "
+                    "range. This signal alone does not prove manipulation.", "high")
             elif m > 0.30:
                 add(15, "Unusual image statistics",
-                    f"Frequency-domain residual {m:.3f} is above the natural range.")
+                    f"Frequency-domain residual {m:.3f} is above the reference range.")
         if small:
             reasons.append({
                 "name": "Face too small to analyse",
@@ -352,22 +367,22 @@ def score_forensics(frames: list[dict]) -> tuple[float, list[dict], dict]:
                 "severity": "low"})
         return min(score, 100.0), reasons, stats
 
-    # genuine measured: 0.09 - 0.12 on crops >= 96px
+    # Reference band: 0.09 - 0.15 on crops >= 96px; validate per camera/domain.
     sa = np.array([f["face_spectral_anomaly"] for f in withface
                    if "face_spectral_anomaly" in f])
     if len(sa):
         stats["face_spectral_anomaly_mean"] = round(float(sa.mean()), 4)
         if sa.mean() > 0.38:
             add(28, "GAN spectral fingerprint",
-                f"The face region's frequency profile deviates from natural optics by "
-                f"{sa.mean():.3f} against a genuine range of 0.09-0.15 — the signature "
-                "left by generative upsampling.", "high")
+                f"The face region's frequency profile is {sa.mean():.3f}, above the "
+                "reference band (0.09-0.15). Treat this as a review signal, not proof "
+                "of manipulation.", "high")
         elif sa.mean() > 0.26:
             add(14, "Irregular facial frequency profile",
                 f"Face-region frequency residual {sa.mean():.3f} is above the "
-                "genuine range (0.09-0.15).")
+                "reference band (0.09-0.15).")
 
-    # genuine measured: 0.57 - 0.95
+    # Reference band: 0.57 - 0.95.
     nr = np.array([f["noise_ratio"] for f in withface if "noise_ratio" in f])
     if len(nr):
         m = float(np.median(nr))
@@ -375,13 +390,13 @@ def score_forensics(frames: list[dict]) -> tuple[float, list[dict], dict]:
         if m < 0.32 or m > 2.6:
             add(24, "Blending boundary detected",
                 f"Sensor noise inside the face is {m:.2f}× the surrounding frame "
-                "(genuine captures measure 0.6-1.4×). One camera produces one noise "
-                "profile; a pasted face does not.", "high")
+                "(reference captures are typically near 0.6-1.4×). Camera and codec "
+                "differences can also change this ratio.", "high")
         elif m < 0.48 or m > 1.9:
             add(11, "Noise profile mismatch",
-                f"Face/background noise ratio {m:.2f} sits outside the genuine band.")
+                f"Face/background noise ratio {m:.2f} sits outside the reference band.")
 
-    # genuine measured: 0.83 - 1.07
+    # Reference band: 0.83 - 1.07.
     sr = np.array([f["sharpness_ratio"] for f in withface if "sharpness_ratio" in f])
     if len(sr):
         m = float(np.median(sr))
@@ -389,14 +404,14 @@ def score_forensics(frames: list[dict]) -> tuple[float, list[dict], dict]:
         if m < 0.25 or m > 4.5:
             add(22, "Detail level mismatch at face boundary",
                 f"The face carries {m:.2f}× the fine detail of the frame around it "
-                "(genuine captures measure 0.8-1.1×). Generated faces are rendered "
+                "(reference captures are typically near 0.8-1.1×). Generated faces are rendered "
                 "at a different effective resolution from the footage they sit in.",
                 "high")
         elif m < 0.45 or m > 2.6:
             add(10, "Face sharpness differs from surroundings",
-                f"Face/background detail ratio {m:.2f} is outside the genuine band.")
+                f"Face/background detail ratio {m:.2f} is outside the reference band.")
 
-    # genuine measured: 8 - 27 (a bright shirt or background moves this a lot,
+    # Reference band: 8 - 27 (a bright shirt or background moves this a lot,
     # so it is only meaningful at the extremes)
     cd = np.array([f["color_delta"] for f in withface if "color_delta" in f])
     if len(cd):
@@ -404,7 +419,7 @@ def score_forensics(frames: list[dict]) -> tuple[float, list[dict], dict]:
         if cd.mean() > 60:
             add(14, "Lighting / colour mismatch",
                 f"Mean colour difference of {cd.mean():.0f} levels between the face and "
-                "its surroundings — far beyond the genuine range of 8-30 — suggests the "
+                "its surroundings — far beyond the reference band of 8-30 — suggests the "
                 "face was rendered under different lighting.", "high")
         elif cd.mean() > 42:
             add(7, "Mild colour mismatch",
@@ -577,8 +592,12 @@ class VideoDetector:
 
         neural_scores = self.neural.predict_many(crops)
         engines: dict[str, Any] = {
-            "forensic": {"available": True, "score": round(forensic_score, 1),
-                         "artefacts_found": len(reasons)},
+            "forensic": {
+                "available": True, "score": round(forensic_score, 1),
+                "artefacts_found": len(reasons),
+                "face_detector_available": self.finder._cascade is not None,
+                "note": self.finder._error,
+            },
             "neural": {"available": neural_scores is not None, "model": self.neural.name,
                        "note": self.neural.error if neural_scores is None else None},
         }
@@ -628,7 +647,11 @@ class VideoDetector:
 
     def status(self) -> dict:
         return {
-            "forensic": {"loaded": True, "face_detector": self.finder._cascade is not None},
+            "forensic": {
+                "loaded": self.finder._cascade is not None,
+                "face_detector": self.finder._cascade is not None,
+                "note": self.finder._error,
+            },
             "neural": {"loaded": self.neural.available, "model": self.neural.name,
                        "note": self.neural.error},
         }

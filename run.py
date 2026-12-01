@@ -76,7 +76,7 @@ BANNER = r"""
 
 CORE = ["fastapi", "uvicorn[standard]", "python-multipart", "numpy", "pandas",
         "scikit-learn", "joblib", "Pillow", "cryptography"]
-ENGINES = ["opencv-python-headless", "librosa", "soundfile"]
+ENGINES = ["opencv-python-headless>=4.8,<5", "librosa", "soundfile"]
 NEURAL = ["torch", "transformers"]
 EXTRA = ["faster-whisper", "pyperclip"]
 
@@ -98,10 +98,20 @@ def check() -> dict:
         except Exception:
             return False
 
+    def opencv_face_detection() -> bool:
+        try:
+            import cv2
+            base = getattr(getattr(cv2, "data", None), "haarcascades", "")
+            return (callable(getattr(cv2, "CascadeClassifier", None))
+                    and os.path.exists(os.path.join(
+                        base, "haarcascade_frontalface_default.xml")))
+        except Exception:
+            return False
+
     found = {
         "fastapi": probe("fastapi"), "sklearn": probe("sklearn"),
         "numpy": probe("numpy"), "pandas": probe("pandas"),
-        "opencv": probe("cv2"), "librosa": probe("librosa"),
+        "opencv": opencv_face_detection(), "librosa": probe("librosa"),
         "soundfile": probe("soundfile"), "torch": probe("torch"),
         "transformers": probe("transformers"),
         "whisper": probe("faster_whisper") or probe("whisper"),
@@ -127,7 +137,7 @@ def check() -> dict:
          "pip install torch transformers"),
         ("Voice — transcription", found["whisper"], "pip install faster-whisper"),
         ("Video — frame + face forensics", found["opencv"],
-         "pip install opencv-python-headless"),
+         "pip install 'opencv-python-headless>=4.8,<5'"),
         ("Video — neural deepfake model", found["transformers"] and found["torch"],
          "pip install torch transformers"),
         ("Clipboard watcher", found["pyperclip"], "pip install pyperclip"),

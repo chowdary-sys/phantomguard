@@ -87,6 +87,7 @@
           <h2 id="auth-code-head">Check your email</h2>
           <p class="muted">We sent a 6-digit code to <b id="auth-sent-to"></b>.
             It expires in <span id="auth-ttl">10</span> minutes.</p>
+          <div class="dev-code" id="dev-code" hidden></div>
           <div class="otp-row" id="otp-row">
             <input inputmode="numeric" maxlength="1" aria-label="digit 1">
             <input inputmode="numeric" maxlength="1" aria-label="digit 2">
@@ -99,7 +100,6 @@
           <div class="auth-foot">
             <button class="linkish" id="btn-resend" disabled>Resend code</button>
           </div>
-          <div class="dev-code" id="dev-code" hidden></div>
         </div>
 
         <!-- step 3: working -->

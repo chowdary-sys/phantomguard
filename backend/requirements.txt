@@ -10,7 +10,7 @@ Pillow>=10.0
 cryptography>=42.0            # encrypts stored API keys and the IMAP password
 
 # --- detection engines (strongly recommended) -----------------------------
-opencv-python-headless>=4.8     # video frame extraction + face detection
+opencv-python-headless>=4.8,<5  # OpenCV 5 removed the Haar Cascade API we use
 librosa>=0.10                   # robust audio loading & DSP
 soundfile>=0.12                 # audio I/O backend
 

@@ -1,10 +1,10 @@
 """
 PhantomGuard - voice threshold calibration.
 
-Measures every acoustic feature over a folder of genuine recordings and (if
-supplied) a folder of synthetic ones, and prints the separation. The thresholds
-in voice_module.score_acoustic were set from exactly this output — run it on
-your own material to re-tune them for your review.
+Measures acoustic features over user-supplied folders of genuine recordings and
+(optionally) synthetic ones, and prints their separation. The default thresholds
+are heuristic starting points; this tool does not establish general accuracy.
+Use independent labeled recordings representative of the deployment domain.
 
 Usage:
     python tools/calibrate_voice.py --genuine data/genuine_audio

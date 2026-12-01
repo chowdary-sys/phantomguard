@@ -543,9 +543,9 @@ Harsha`,
         Render.kpi('Total scans', s.scans.total, `${s.scans.last_7d} in the last 7 days`) +
         Render.kpi('Threats caught', s.levels.high + s.levels.medium,
           `${s.levels.high} high risk`, s.levels.high ? 'danger' : '') +
-        Render.kpi('Live accuracy', s.live_accuracy != null
-          ? Math.round(s.live_accuracy * 100) + '%' : '-',
-          `measured on ${s.feedback.total} confirmed verdicts`, 'good') +
+        Render.kpi('Feedback agreement', s.feedback_agreement != null
+          ? Math.round(s.feedback_agreement * 100) + '%' : '-',
+          `${s.feedback_reviewed} reviewed · ${s.feedback.scam} scam / ${s.feedback.safe} safe · not benchmark accuracy`) +
         Render.kpi('Clean rate', s.scans.total
           ? Math.round((s.levels.low / s.scans.total) * 100) + '%' : '-',
           `${s.levels.low} scans looked fine`);
@@ -559,15 +559,27 @@ Harsha`,
         { empty: 'No scans yet.' });
 
       const tm = status.modules.text.statistical.metrics || {};
+      const cleanTextEval = tm.evaluation_version === 2 && tm.test_samples > 0;
       const metric = (label, value, sub) =>
         `<div class="metric"><span>${Render.esc(label)}</span><strong>${Render.esc(value)}</strong>
          ${sub ? `<small>${Render.esc(sub)}</small>` : ''}</div>`;
       $('#model-metrics').innerHTML =
-        metric('Text accuracy', tm.accuracy != null ? (tm.accuracy * 100).toFixed(2) + '%' : '-',
-          'held-out test split') +
-        metric('Text F1', tm.f1 != null ? tm.f1.toFixed(4) : '-', 'scam class') +
-        metric('Text ROC-AUC', tm.roc_auc != null ? tm.roc_auc.toFixed(4) : '-', '') +
-        metric('Training samples', tm.train_samples ?? '-',
+        metric('Text corpus accuracy',
+          cleanTextEval ? (tm.accuracy * 100).toFixed(2) + '%' : 'Not validated',
+          cleanTextEval
+            ? `held-out corpus split (n=${tm.test_samples}); not live traffic`
+            : 'Stored result predates the feedback-leakage fix; rerun training to refresh') +
+        metric('Text precision / recall',
+          cleanTextEval && tm.precision != null && tm.recall != null
+            ? `${(tm.precision * 100).toFixed(2)}% / ${(tm.recall * 100).toFixed(2)}%` : '-',
+          'scam class on held-out corpus') +
+        metric('Text F1', cleanTextEval ? tm.f1.toFixed(4) : '-', 'scam class') +
+        metric('Text ROC-AUC', cleanTextEval ? tm.roc_auc.toFixed(4) : '-', '') +
+        metric('Voice benchmark accuracy', 'Not measured',
+          'No labeled real/synthetic audio benchmark available') +
+        metric('Video benchmark accuracy', 'Not measured',
+          'No labeled genuine/deepfake video benchmark available') +
+        metric('Training samples', tm.base_train_samples ?? tm.train_samples ?? '-',
           tm.feedback_samples ? `incl. ${tm.feedback_samples} of yours` : 'real scam corpus') +
         metric('Last trained', tm.trained_at ? tm.trained_at.replace('T', ' ') : '-', '') +
         metric('Fusion weights', 'v' + (status.fusion.version ?? 1), status.fusion.source);

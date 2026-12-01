@@ -25,6 +25,7 @@ import json
 import os
 import threading
 import time
+import unicodedata
 from typing import Any
 
 import numpy as np
@@ -39,11 +40,44 @@ METRICS_PATH = os.path.join(HERE, "models", "text_metrics.json")
 
 MIN_TEXT_SAMPLES = int(os.environ.get("PG_MIN_TEXT_SAMPLES", "25"))
 MIN_FUSION_SAMPLES = int(os.environ.get("PG_MIN_FUSION_SAMPLES", "30"))
+METRICS_EVALUATION_VERSION = 2
 
 
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
+def _text_eval_key(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def _split_text_training_data(
+    texts: list[str], labels: list[int],
+    feedback: list[tuple[str, int, str]],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+    """Split the base corpus first; confirmed feedback augments training only."""
+    from sklearn.model_selection import train_test_split
+
+    x_train, x_test, y_train, y_test = train_test_split(
+        np.asarray(texts), np.asarray(labels), test_size=0.2,
+        random_state=42, stratify=labels,
+    )
+    weight = 0
+    if feedback:
+        feedback_texts = np.asarray([row[0] for row in feedback])
+        feedback_labels = np.asarray([row[1] for row in feedback])
+        feedback_keys = {_text_eval_key(text) for text in feedback_texts}
+        keep = np.asarray([_text_eval_key(text) not in feedback_keys for text in x_test])
+        x_test, y_test = x_test[keep], y_test[keep]
+        if len(set(y_test.tolist())) < 2:
+            raise ValueError("feedback overlap left fewer than two classes in the holdout")
+
+        weight = max(1, min(8, len(texts) // max(len(feedback) * 12, 1)))
+        x_train = np.concatenate((x_train, np.tile(feedback_texts, weight)))
+        y_train = np.concatenate((y_train, np.tile(feedback_labels, weight)))
+
+    return x_train, x_test, y_train, y_test, weight
+
+
 def _feedback_text_rows() -> list[tuple[str, int, str]]:
     """Confirmed text samples pulled out of the scan payloads."""
     rows = []
@@ -83,8 +117,8 @@ def retrain_text(force: bool = False) -> dict[str, Any]:
     try:
         import joblib
         import pandas as pd
-        from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
-        from sklearn.model_selection import train_test_split
+        from sklearn.metrics import (accuracy_score, f1_score, precision_score,
+                                     recall_score, roc_auc_score)
         import sys
         sys.path.insert(0, HERE)
         from train_text import build_pipeline  # noqa: E402
@@ -99,23 +133,13 @@ def retrain_text(force: bool = False) -> dict[str, Any]:
 
     if rows:
         _write_feedback_corpus(rows)
-        extra = pd.DataFrame(
-            {"text": [r[0] for r in rows],
-             "label": [r[1] for r in rows],
-             "source": "user_feedback"}
+    try:
+        X_tr, X_te, y_tr, y_te, weight = _split_text_training_data(
+            base["text"].tolist(), base["label"].tolist(), rows
         )
-        # Feedback is scarce but high-value: oversample it so it actually moves
-        # the decision boundary instead of being drowned by 10k base samples.
-        weight = max(1, min(8, len(base) // max(len(extra) * 12, 1)))
-        df = pd.concat([base] + [extra] * weight, ignore_index=True)
-    else:
-        df = base
-        weight = 0
+    except ValueError as exc:
+        return {"status": "error", "reason": str(exc)}
 
-    X, y = df["text"].values, df["label"].values
-    X_tr, X_te, y_tr, y_te = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
     pipe = build_pipeline()
     t0 = time.time()
     pipe.fit(X_tr, y_tr)
@@ -123,11 +147,16 @@ def retrain_text(force: bool = False) -> dict[str, Any]:
     pred = (proba >= 0.5).astype(int)
     new_metrics = {
         "accuracy": float(accuracy_score(y_te, pred)),
+        "precision": float(precision_score(y_te, pred, zero_division=0)),
+        "recall": float(recall_score(y_te, pred, zero_division=0)),
         "f1": float(f1_score(y_te, pred)),
         "roc_auc": float(roc_auc_score(y_te, proba)),
         "train_samples": int(len(X_tr)),
+        "base_train_samples": int(len(X_tr) - len(rows) * weight),
+        "test_samples": int(len(X_te)),
         "feedback_samples": len(rows),
         "feedback_weight": weight,
+        "evaluation_version": METRICS_EVALUATION_VERSION,
         "train_seconds": round(time.time() - t0, 2),
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
@@ -142,7 +171,8 @@ def retrain_text(force: bool = False) -> dict[str, Any]:
 
     # Promotion gate: never ship a model that is meaningfully worse.
     old_f1 = float(old.get("f1", 0.0))
-    if not force and old_f1 and new_metrics["f1"] < old_f1 - 0.015:
+    comparable_metrics = old.get("evaluation_version") == METRICS_EVALUATION_VERSION
+    if not force and comparable_metrics and old_f1 and new_metrics["f1"] < old_f1 - 0.015:
         run_id = store.record_training_run(
             "text", len(rows), {"rejected": new_metrics, "kept": old},
             notes="rejected: F1 regression")
@@ -150,8 +180,15 @@ def retrain_text(force: bool = False) -> dict[str, Any]:
                 "reason": f"F1 {new_metrics['f1']:.4f} < previous {old_f1:.4f}",
                 "metrics": new_metrics}
 
+    final_x = base["text"].values
+    final_y = base["label"].values
+    if rows:
+        feedback_texts = np.asarray([row[0] for row in rows])
+        feedback_labels = np.asarray([row[1] for row in rows])
+        final_x = np.concatenate((final_x, np.tile(feedback_texts, weight)))
+        final_y = np.concatenate((final_y, np.tile(feedback_labels, weight)))
     final = build_pipeline()
-    final.fit(X, y)
+    final.fit(final_x, final_y)
     os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
     joblib.dump(final, MODEL_PATH, compress=3)
     with open(METRICS_PATH, "w", encoding="utf-8") as fh:

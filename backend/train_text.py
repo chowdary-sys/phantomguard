@@ -45,6 +45,7 @@ MODEL_PATH = os.path.join(MODEL_DIR, "text_model.joblib")
 METRICS_PATH = os.path.join(MODEL_DIR, "text_metrics.json")
 
 RANDOM_STATE = 42
+EVALUATION_VERSION = 2
 
 
 def build_pipeline() -> Pipeline:
@@ -133,7 +134,9 @@ def main() -> int:
         "f1": float(f1_score(y_test, pred)),
         "roc_auc": float(roc_auc_score(y_test, proba)),
         "train_samples": int(len(X_train)),
+        "base_train_samples": int(len(X_train)),
         "test_samples": int(len(X_test)),
+        "evaluation_version": EVALUATION_VERSION,
         "train_seconds": round(train_secs, 2),
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }

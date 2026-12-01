@@ -219,9 +219,13 @@ def _explain_http(exc: urllib.error.HTTPError) -> str:
             or detail.get("message") or detail.get("detail") or ""
     except Exception:
         msg = ""
-    if exc.code in (401, 403):
-        return f"The provider rejected this API key ({exc.code}). " + (msg or
+    if exc.code == 401:
+        return "The provider rejected the API key (401). " + (msg or
                "Check that the key is correct and still active.")
+    if exc.code == 403:
+        return ("The provider denied this request (403). Check the API key's "
+                "permissions, model access, account status, or any IP restrictions. "
+                + msg)
     if exc.code == 404:
         return f"Model not found (404). {msg or 'Pick a different model.'}"
     if exc.code == 429:

@@ -728,6 +728,9 @@ async def add_key(payload: dict = Body(...), user: dict = Depends(require_user))
 
     if result is None:
         errors = tested["error"] if 'tested' in locals() else "Key not accepted"
+        if inferred:
+            label = llm.resolve(inferred)["label"]
+            raise HTTPException(400, f"Could not verify the {label} API key. {errors}")
         raise HTTPException(400, f"Could not match this API key to a provider. {errors}")
 
     spec = llm.resolve(provider)
@@ -895,8 +898,12 @@ async def public_engines():
                          "bert": m["text"]["bert"]["loaded"]},
                 "voice": {"acoustic": True, "neural": m["voice"]["neural"]["loaded"],
                           "transcriber": m["voice"]["transcriber"]["loaded"]},
-                "video": {"forensic": m["video"]["forensic"]["face_detector"],
-                          "neural": m["video"]["neural"]["loaded"]},
+                "video": {
+                    "forensic": m["video"]["forensic"]["loaded"],
+                    "face_detector": m["video"]["forensic"]["face_detector"],
+                    "face_detector_note": m["video"]["forensic"]["note"],
+                    "neural": m["video"]["neural"]["loaded"],
+                },
             },
             "text_metrics": m["text"]["statistical"]["metrics"] or None,
         }

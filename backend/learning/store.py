@@ -236,13 +236,14 @@ def record_feedback(scan_id: str, verdict: str, note: str | None = None,
 
 
 def feedback_training_set(only_unused: bool = False) -> list[dict]:
-    """Confirmed outcomes joined to their scan — the continuous-learning corpus."""
+    """Confirmed non-test outcomes joined to their scan for local learning."""
     q = """SELECT f.id AS fid, f.verdict, f.used_in_run, s.id AS scan_id, s.modality,
                   s.text_score, s.voice_score, s.video_score, s.seps, s.payload,
                   s.excerpt
-           FROM feedback f JOIN scans s ON s.id = f.scan_id"""
+           FROM feedback f JOIN scans s ON s.id = f.scan_id
+           WHERE s.source != 'test'"""
     if only_unused:
-        q += " WHERE f.used_in_run IS NULL"
+        q += " AND f.used_in_run IS NULL"
     q += " ORDER BY f.created_at ASC"
     out = []
     for r in connect().execute(q).fetchall():
@@ -391,14 +392,14 @@ def stats(user_id: str | None = None) -> dict:
         f"SELECT COUNT(*) FROM scans WHERE level='high' AND created_at > ?{scope}",
         (now - 604800, *uarg))
 
-    fb_scope = " WHERE f.user_id=?" if user_id else ""
-    fb_total = scalar(f"SELECT COUNT(*) FROM feedback f{fb_scope}", uarg)
+    fb_scope = " AND f.user_id=?" if user_id else ""
+    fb_from = (" FROM feedback f JOIN scans s ON s.id=f.scan_id "
+               "WHERE s.source != 'test'")
+    fb_total = scalar(f"SELECT COUNT(*){fb_from}{fb_scope}", uarg)
     fb_scam = scalar(
-        "SELECT COUNT(*) FROM feedback f WHERE verdict='scam'" +
-        (" AND f.user_id=?" if user_id else ""), uarg)
+        f"SELECT COUNT(*){fb_from} AND f.verdict='scam'{fb_scope}", uarg)
     fb_new = scalar(
-        "SELECT COUNT(*) FROM feedback f WHERE used_in_run IS NULL" +
-        (" AND f.user_id=?" if user_id else ""), uarg)
+        f"SELECT COUNT(*){fb_from} AND f.used_in_run IS NULL{fb_scope}", uarg)
 
     by_modality = {
         r["modality"]: r["n"] for r in conn.execute(
@@ -431,14 +432,19 @@ def stats(user_id: str | None = None) -> dict:
         )[:10]
     ]
 
-    # measured accuracy against the user's own confirmed verdicts
+    # This is feedback agreement with coarse risk bands, not benchmark accuracy.
+    reviewed = scalar(
+        """SELECT COUNT(*) FROM feedback f JOIN scans s ON s.id=f.scan_id
+           WHERE s.source != 'test'""" + fb_scope, uarg
+    )
     agree = conn.execute(
         """SELECT COUNT(*) FROM feedback f JOIN scans s ON s.id=f.scan_id
-           WHERE ((f.verdict='scam' AND s.level IN ('high','medium'))
+           WHERE s.source != 'test'
+             AND ((f.verdict='scam' AND s.level IN ('high','medium'))
               OR (f.verdict='safe' AND s.level='low'))""" +
-        (" AND f.user_id=?" if user_id else ""), uarg
+        fb_scope, uarg
     ).fetchone()[0]
-    accuracy = (agree / fb_total) if fb_total else None
+    agreement = (agree / reviewed) if reviewed else None
 
     return {
         "scans": {"total": total, "last_24h": day, "last_7d": week},
@@ -450,7 +456,8 @@ def stats(user_id: str | None = None) -> dict:
         "top_indicators": top,
         "feedback": {"total": fb_total, "scam": fb_scam, "safe": fb_total - fb_scam,
                      "pending_training": fb_new},
-        "live_accuracy": round(accuracy, 4) if accuracy is not None else None,
+        "feedback_agreement": round(agreement, 4) if agreement is not None else None,
+        "feedback_reviewed": reviewed,
     }
 
 

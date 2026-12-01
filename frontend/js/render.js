@@ -216,7 +216,9 @@ const Render = (() => {
         <div class="feat"><span>Forensic engine</span>
           <strong>${eng.forensic?.score != null ? Math.round(eng.forensic.score) : '-'}</strong>
           <div class="muted" style="font-size:10px;margin-top:3px">
-            ${eng.forensic?.artefacts_found ?? 0} artefacts</div></div>
+            ${eng.forensic?.face_detector_available === false
+              ? esc(eng.forensic.note || 'Face analysis unavailable; whole-frame checks only')
+              : `${eng.forensic?.artefacts_found ?? 0} artefacts`}</div></div>
         ${cards}
       </div></div>`;
   }

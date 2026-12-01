@@ -212,18 +212,15 @@ def score_acoustic(f: dict[str, float]) -> tuple[float, list[dict]]:
     """Turn the feature set into a 0-100 synthetic-speech likelihood plus
     human-readable reasons.
 
-    Thresholds are calibrated against measured genuine speech rather than
-    guessed — see tools/calibrate_voice.py, which prints the genuine-speech
-    range for every feature below. Two lessons from that calibration are baked
-    in here:
+    Thresholds are heuristic starting points, not a validated accuracy claim.
+    Run tools/calibrate_voice.py on independently labelled recordings from the
+    target environment before relying on them. Two safeguards are applied:
 
-      * Narrowband audio is NOT evidence of synthesis. Genuine 16 kHz speech
-        carries ~0.04% of its energy above 7 kHz and rolls off at ~1.5 kHz, so
-        absolute bandwidth rules fire on every phone call. They are gated
-        behind a wideband sample rate and weighted low.
-      * The reliable discriminators are *regularity* measures — jitter, pitch
-        variation, timbral variation and spectral flux. Real vocal folds and a
-        real room are noisy; vocoders are not.
+      * Narrowband audio is NOT by itself evidence of synthesis, so absolute
+        bandwidth rules are gated behind a wideband sample rate and weighted low.
+      * Potentially useful cues include regularity measures — jitter, pitch
+        variation, timbral variation and spectral flux — but they can also vary
+        with speaker, microphone, codec and recording conditions.
     """
     score, reasons = 0.0, []
     wideband = f.get("sample_rate", 0) >= 32000
@@ -233,83 +230,82 @@ def score_acoustic(f: dict[str, float]) -> tuple[float, list[dict]]:
         score += points
         reasons.append({"name": name, "detail": detail, "severity": severity})
 
-    # --- primary discriminators (validated separation) -------------------
-    # genuine range measured: 0.03 - 0.24
+    # --- primary heuristic indicators ------------------------------------
+    # Reference band: 0.03 - 0.24; validate against the target audio domain.
     fl = f.get("hf_flatness_mean")
     if fl is not None:
         if fl > 0.45:
             add(24, "Over-smoothed high band",
-                f"4-8 kHz spectral flatness is {fl:.2f}; genuine speech measures "
-                "0.03-0.24 here. Neural vocoders flatten this band far beyond "
-                "what a human vocal tract produces.", "high")
+                f"4-8 kHz spectral flatness is {fl:.2f}, above the reference "
+                "band (0.03-0.24). Treat this as a signal to review, not proof "
+                "of synthetic audio.", "high")
         elif fl > 0.33:
             add(12, "Elevated high-band flatness",
-                f"4-8 kHz spectral flatness is {fl:.2f}, above the genuine range "
-                "(0.03-0.24).")
+                f"4-8 kHz spectral flatness is {fl:.2f}, above the reference "
+                "band (0.03-0.24).")
 
-    # genuine range measured: 0.046 - 0.086
+    # Reference band: 0.046 - 0.086.
     j = f.get("jitter")
     if j is not None:
         if j < 0.015:
             add(22, "Unnaturally stable pitch",
-                f"Pitch jitter is only {j*100:.2f}%; genuine speech measures "
-                "4.6-8.6%. Human vocal folds are never this regular — cloned "
-                "voices are.", "high")
+                f"Pitch jitter is only {j*100:.2f}%, below the reference band "
+                "(4.6-8.6%). Low jitter alone does not establish that audio is fake.",
+                "high")
         elif j < 0.028:
             add(10, "Low pitch jitter",
-                f"Pitch jitter {j*100:.2f}% sits below the genuine range (4.6-8.6%).")
+                f"Pitch jitter {j*100:.2f}% sits below the reference band (4.6-8.6%).")
 
-    # genuine range measured: 0.21 - 0.45
+    # Reference band: 0.21 - 0.45.
     cv = f.get("f0_cv")
     if cv is not None:
         if cv < 0.10:
             add(15, "Flat prosody",
-                f"Pitch varies by only {cv:.3f} of its mean; genuine speech "
-                "measures 0.21-0.45. Monotone delivery typical of synthesis.", "high")
+                f"Pitch varies by only {cv:.3f} of its mean, below the reference "
+                "band (0.21-0.45).")
         elif cv < 0.16:
             add(7, "Reduced prosodic variation",
-                f"Pitch variation coefficient {cv:.3f} is below the genuine range.")
+                f"Pitch variation coefficient {cv:.3f} is below the reference band.")
 
-    # genuine range measured: 0.23 - 0.50
+    # Reference band: 0.23 - 0.50.
     fx = f.get("spectral_flux")
     if fx is not None:
         if fx < 0.12:
             add(16, "Over-smooth spectral transitions",
-                f"Spectral flux {fx:.3f} against a genuine range of 0.23-0.50 — "
-                "generated speech glides between phonemes instead of articulating "
-                "them.", "high")
+                f"Spectral flux {fx:.3f} is below the reference band (0.23-0.50).",
+                "high")
         elif fx < 0.19:
             add(7, "Soft phoneme transitions",
-                f"Spectral flux {fx:.3f} is below the genuine range.")
+                f"Spectral flux {fx:.3f} is below the reference band.")
 
-    # genuine range measured: 88 - 467 Hz
+    # Reference band: 88 - 467 Hz.
     cs = f.get("centroid_std")
     if cs is not None:
         if cs < 50:
             add(13, "Static timbre",
-                f"Spectral centroid moves by only {cs:.0f} Hz across the clip; "
-                "genuine speech moves 88-467 Hz.", "high")
+                f"Spectral centroid moves by only {cs:.0f} Hz across the clip, "
+                "below the reference band (88-467 Hz).", "high")
         elif cs < 85:
             add(6, "Low timbral variation",
-                f"Spectral centroid varies by {cs:.0f} Hz, below the genuine range.")
+                f"Spectral centroid varies by {cs:.0f} Hz, below the reference band.")
 
-    # genuine range measured: 0.063 - 0.149
+    # Reference band: 0.063 - 0.149.
     sh = f.get("shimmer")
     if sh is not None:
         if sh < 0.030:
             add(12, "Unnaturally stable amplitude",
-                f"Amplitude shimmer is {sh*100:.1f}%; genuine speech measures "
-                "6.3-14.9%.", "high")
+                f"Amplitude shimmer is {sh*100:.1f}%, below the reference band "
+                "(6.3-14.9%).", "high")
         elif sh < 0.050:
             add(6, "Low amplitude shimmer",
-                f"Amplitude shimmer {sh*100:.1f}% is below the genuine range.")
+                f"Amplitude shimmer {sh*100:.1f}% is below the reference band.")
 
     # --- secondary signals ----------------------------------------------
     sf_ = f.get("silence_floor_db")
     if sf_ is not None and sf_ < -70:
         add(12, "Digitally clean silence",
             f"Noise floor in silent segments is {sf_:.1f} dB — a real microphone "
-            "in a real room always leaves more than this.")
+            "in a real room often leaves more than this.")
 
     # Bandwidth rules only make sense on wideband captures, and even then they
     # are weak: a low-bitrate codec produces the same signature.

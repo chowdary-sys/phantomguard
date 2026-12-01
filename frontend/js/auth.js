@@ -53,9 +53,9 @@ const Auth = (() => {
       ? (cfg.sms_missing?.length ? cfg.sms_missing : ['PG_SMS_PROVIDER'])
       : (cfg.smtp_missing?.length ? cfg.smtp_missing : ['PG_SMTP_*']);
     el.textContent =
-      `No ${sms ? 'SMS gateway' : 'mail server'} is configured yet, so your code ` +
-      'will be shown here and printed to the server console. Set ' +
-      `${missing.join(', ')} for real delivery.`;
+      `No ${sms ? 'SMS gateway' : 'mail server'} is configured yet. Set ` +
+      `${missing.join(', ')} for real delivery. Development codes appear only ` +
+      'on localhost when enabled.';
   }
   let onSignedIn = () => {};
 
@@ -126,7 +126,9 @@ const Auth = (() => {
       startResendTimer(r.resend_after || 45);
 
       const dev = $('#dev-code');
-      if (r.dev_code) {
+      const localHost = ['localhost', '127.0.0.1', '[::1]', '::1']
+        .includes(location.hostname);
+      if (r.dev_code && localHost) {
         const what = r.channel === 'sms'
           ? ['no SMS gateway is configured', 'PG_SMS_PROVIDER',
              'send real text messages']

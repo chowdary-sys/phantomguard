@@ -162,10 +162,10 @@ Set `PG_SMS_PROVIDER` plus that provider's credentials in `.env`, then check it:
 python run.py --test-sms "98765 43210"
 ```
 
-Until SMTP is set, PhantomGuard runs in **dev mode**: the code is printed to the console
-and shown in the browser, clearly labelled, so the system is usable immediately. Dev echo
-is refused automatically the moment SMTP is configured, and `PG_DEV_SHOW_CODE=0` turns it
-off for a public demo.
+Until a delivery provider is configured, PhantomGuard can run in **dev mode**, printing the
+code to the console. For local testing, the code is also shown beneath the destination only
+on `localhost` when dev echo is enabled. Hosted environments should keep
+`PG_DEV_SHOW_CODE=0`; never expose sign-in codes on a public site.
 
 ### Scam alerts
 
@@ -278,7 +278,8 @@ explainable — a probability alone tells a user nothing:
 URL forensics catches IP-literal links, `@`-obfuscation, shorteners, high-abuse TLDs,
 Cyrillic/Greek homoglyphs, and brand look-alike hosts (`paypal-secure-verify.tk`).
 
-**Measured performance** on the held-out split of the real corpus:
+**Text benchmark** on a stratified random 80/20 holdout of the bundled corpus
+(2,175 test messages; 1,703 benign and 472 scam):
 
 ```
 accuracy   0.9922
@@ -287,6 +288,14 @@ recall     0.9809
 F1         0.9820
 ROC-AUC    0.9984
 ```
+
+This is an offline corpus benchmark, not a guarantee of accuracy on new or live
+messages. The corpus contains phishing email, Enron email, and SMS Spam Collection
+examples; results can shift with language, region, message channel, and new scam
+styles. Feedback samples are now added to training only and cannot leak into this
+holdout. The previously stored model metrics used an older split that could leak
+repeated feedback, so the dashboard hides those figures until a clean evaluation
+is recorded.
 
 ### 2. Voice Layer — DeepVoice Analyzer
 
@@ -298,14 +307,15 @@ ROC-AUC    0.9984
 
 The acoustic engine measures spectral flatness in the 4–8 kHz band, pitch jitter,
 shimmer, prosodic variation, spectral flux, timbral variation and the silence noise
-floor. Synthetic speech is *too regular* — real vocal folds and real rooms are noisy.
+floor. These are heuristic cues: values vary with the speaker, generator, microphone,
+codec, language, and recording conditions.
 
 The content check matters: a perfectly natural human voice reading a scam script is
 still an attack, so the transcript can only raise the score, never lower it.
 
-**Calibration** (`tools/calibrate_voice.py`) against genuine recordings:
+The following are heuristic feature ranges, not measured end-to-end accuracy:
 
-| feature | genuine range | flagged when |
+| feature | heuristic reference range | flagged when |
 |---|---|---|
 | HF spectral flatness | 0.03 – 0.24 | > 0.45 |
 | pitch jitter | 4.6% – 8.6% | < 1.5% |
@@ -314,11 +324,15 @@ still an attack, so the transcript can only raise the score, never lower it.
 | centroid std | 88 – 467 Hz | < 50 Hz |
 | shimmer | 6.3% – 14.9% | < 3.0% |
 
-Genuine speech scores **0**; synthesised speech scores **80–90**.
+There is no labeled real-versus-synthetic audio benchmark in the repository, so
+voice accuracy, false-positive rate, and recall are **not measured**. The system
+tests use generated waveform fixtures to check scoring direction only. Use
+`tools/calibrate_voice.py` with independent, labeled genuine and synthetic recordings
+before relying on voice scores in a deployment.
 
 > Bandwidth rules are deliberately weak and gated behind a ≥32 kHz sample rate: genuine
 > 16 kHz speech carries ~0.04% of its energy above 7 kHz, so absolute bandwidth checks
-> fire on *every* phone call. This was found during calibration and fixed.
+> fire on *every* phone call. This avoids treating ordinary phone-call bandwidth as evidence of synthesis.
 
 ### 3. Video Layer — FaceForge Shield
 
@@ -331,7 +345,7 @@ Frames are sampled uniformly, faces detected, and each face compared against the
 *around* it — a generated face is rendered independently of the camera that captured the
 rest, so its sensor noise and detail level do not match its surroundings.
 
-| feature | genuine range | flagged when |
+| feature | heuristic genuine range | flagged when |
 |---|---|---|
 | face spectral anomaly | 0.09 – 0.15 | > 0.38 |
 | face/background noise ratio | 0.6 – 1.4× | < 0.32 or > 2.6 |
@@ -342,6 +356,12 @@ a small face produces an unstable spectrum, and calling that "genuine" would be 
 
 Aggregation uses the **upper quantile** of per-frame scores, not the mean: a deepfake
 rarely fails on every frame.
+
+There is no labeled genuine-versus-deepfake media benchmark in the repository, so
+video accuracy, false-positive rate, and recall are **not measured**. The automated
+video tests use generated feature profiles and synthetic image fixtures to verify
+the scoring path, not real-world deepfake detection performance. Validate against
+separate, labeled genuine and manipulated clips using `tools/calibrate_video.py`.
 
 ### 4. SEPS Fusion Engine
 
@@ -490,7 +510,7 @@ require `Authorization: Bearer <token>`.
 | GET | `/api/history` | past scans (`limit`, `level`, `source`) |
 | GET | `/api/scan/{id}` | one scan in full |
 | POST | `/api/feedback` | `{"scan_id","verdict":"scam"\|"safe"}` |
-| GET | `/api/stats` | counts, daily series, top indicators, live accuracy |
+| GET | `/api/stats` | scan counts, daily series, top indicators, feedback agreement |
 | GET | `/api/status` | engine availability, fusion weights, agent state |
 | GET/POST | `/api/monitor/config` | watcher configuration |
 | POST | `/api/monitor/start` \| `/stop` | agent control |

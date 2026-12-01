@@ -1,10 +1,15 @@
 {
-  "accuracy": 0.9926840420667581,
-  "f1": 0.9834710743801653,
-  "roc_auc": 0.9988996083721968,
-  "train_samples": 8744,
-  "feedback_samples": 7,
-  "feedback_weight": 8,
-  "train_seconds": 27.47,
-  "trained_at": "2026-11-19T21:14:41"
+  "accuracy": 0.992183908045977,
+  "precision": 0.9830148619957537,
+  "recall": 0.9809322033898306,
+  "f1": 0.9819724284199364,
+  "roc_auc": 0.998397643241737,
+  "train_samples": 8700,
+  "base_train_samples": 8700,
+  "test_samples": 2175,
+  "feedback_samples": 0,
+  "feedback_weight": 0,
+  "evaluation_version": 2,
+  "train_seconds": 18.52,
+  "trained_at": "2026-12-01T13:29:47"
 }

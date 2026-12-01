@@ -1,9 +1,10 @@
 """
 PhantomGuard - video threshold calibration.
 
-Measures the forensic features over a folder of genuine media and (optionally)
-a folder of known deepfakes, and reports the separation. The thresholds in
-video_module.score_forensics were set from this output.
+Measures forensic features over user-supplied folders of genuine media and
+(optionally) known deepfakes, and reports their separation. Default thresholds
+are heuristic starting points; this tool does not establish general accuracy.
+Use independent labeled media representative of the deployment domain.
 
 Usage:
     python tools/calibrate_video.py --genuine data/real_faces

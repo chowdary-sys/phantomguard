@@ -32,6 +32,14 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 
+# Keep test feedback out of the user's monitoring database and training set.
+_TEST_DB: str | None = None
+if not os.environ.get("PG_DB"):
+    _fd, _TEST_DB = tempfile.mkstemp(prefix="phantomguard_test_", suffix=".db")
+    os.close(_fd)
+    os.unlink(_TEST_DB)
+    os.environ["PG_DB"] = _TEST_DB
+
 PASS, FAIL = "\033[92mPASS\033[0m", "\033[91mFAIL\033[0m"
 results: list[tuple[bool, str]] = []
 
@@ -119,8 +127,8 @@ def synth_wav(path: str, sr: int = 16000, secs: float = 4.0) -> None:
     write_wav(path, sig, sr)
 
 
-def humanish_wav(path: str, sr: int = 16000, secs: float = 4.0) -> None:
-    """Jittery pitch, shimmer and a noise floor — the genuine-speech profile."""
+def variable_profile_wav(path: str, sr: int = 16000, secs: float = 4.0) -> None:
+    """Synthetic jittery waveform fixture; it is not a recording of human speech."""
     rng = np.random.default_rng(7)
     t = np.linspace(0, secs, int(sr * secs), endpoint=False)
     f0 = 150 + 30 * np.sin(2 * np.pi * 0.7 * t) + rng.normal(0, 12, len(t))
@@ -141,12 +149,7 @@ def write_wav(path: str, y: np.ndarray, sr: int) -> None:
 
 
 def pink_noise(h: int, w: int, alpha: float = 1.15, seed: int = 11) -> np.ndarray:
-    """1/f^alpha noise — the defining spectral statistic of natural photographs.
-
-    A hand-drawn shape is NOT a valid 'genuine' fixture: flat vector art has no
-    photographic statistics, so the forensic engine is right to flag it. Testing
-    against one would be testing the fixture, not the detector.
-    """
+    """Synthetic 1/f^alpha texture used to exercise frequency-domain scoring."""
     rng = np.random.default_rng(seed)
     F = np.fft.fftshift(np.fft.fft2(rng.normal(0, 1, (h, w))))
     cy, cx = h // 2, w // 2
@@ -208,17 +211,18 @@ def main() -> int:
     check("legitimate mail produces no indicators", len(r2.indicators) == 0)
 
     # ---------------- VOICE ----------------
-    print("\n[3] Voice layer — synthetic speech vs natural speech profile")
+    print("\n[3] Voice layer — controlled waveform scoring checks")
     vd = voice_det()
-    s_path, h_path = os.path.join(tmp, "synth.wav"), os.path.join(tmp, "human.wav")
+    s_path = os.path.join(tmp, "regular.wav")
+    h_path = os.path.join(tmp, "variable.wav")
     synth_wav(s_path)
-    humanish_wav(h_path)
+    variable_profile_wav(h_path)
     rs = vd.analyze(s_path, transcribe=False)
     rh = vd.analyze(h_path, transcribe=False)
     band("synthetic speech      ", rs.risk_score, 55, 100)
-    check("natural profile scores lower than synthetic",
+    check("variable-profile fixture scores lower than regular fixture",
           rh.risk_score < rs.risk_score,
-          f"natural={rh.risk_score:.1f}  synthetic={rs.risk_score:.1f}")
+          f"variable={rh.risk_score:.1f}  regular={rs.risk_score:.1f}")
     check("returns a waveform for the UI", len(rs.waveform) > 100)
     check("returns a spectrogram for the UI", len(rs.spectrogram) > 10)
     check("names the acoustic artefacts", len(rs.indicators) >= 3,
@@ -228,45 +232,45 @@ def main() -> int:
             print(f"           · {i['name']}")
 
     # ---------------- VIDEO ----------------
-    print("\n[4] Video layer — forensic primitives separate natural from generated")
+    print("\n[4] Video layer — forensic primitives on synthetic textures")
     from modules.video_module import (
         laplacian_var, noise_level, radial_spectrum, score_forensics, spectral_anomaly,
     )
 
-    natural = pink_noise(200, 200)
+    reference_texture = pink_noise(200, 200)
     try:
         import cv2
-        upsampled = cv2.resize(cv2.resize(natural, (40, 40)), (200, 200))
+        upsampled = cv2.resize(cv2.resize(reference_texture, (40, 40)), (200, 200))
         has_cv = True
     except ImportError:
         # nearest-neighbour upsample without opencv
-        small = natural[::5, ::5]
+        small = reference_texture[::5, ::5]
         upsampled = np.repeat(np.repeat(small, 5, axis=0), 5, axis=1)[:200, :200]
         has_cv = False
 
-    sa_nat = spectral_anomaly(radial_spectrum(natural))
+    sa_nat = spectral_anomaly(radial_spectrum(reference_texture))
     sa_up = spectral_anomaly(radial_spectrum(upsampled))
     check("GAN upsampling raises the spectral fingerprint", sa_up > sa_nat * 2.5,
-          f"natural={sa_nat:.3f}  upsampled={sa_up:.3f}")
-    check("natural statistics stay in the genuine band", sa_nat < 0.26,
-          f"{sa_nat:.3f} (genuine band < 0.26)")
+          f"reference={sa_nat:.3f}  upsampled={sa_up:.3f}")
+    check("reference texture stays below the heuristic threshold", sa_nat < 0.26,
+          f"{sa_nat:.3f} (threshold 0.26)")
     check("re-synthesis destroys sensor noise",
-          noise_level(upsampled) < noise_level(natural) * 0.3,
-          f"natural={noise_level(natural):.2f}  upsampled={noise_level(upsampled):.2f}")
+          noise_level(upsampled) < noise_level(reference_texture) * 0.3,
+          f"reference={noise_level(reference_texture):.2f}  upsampled={noise_level(upsampled):.2f}")
     check("re-synthesis destroys fine detail",
-          laplacian_var(upsampled) < laplacian_var(natural) * 0.3,
-          f"natural={laplacian_var(natural):.0f}  upsampled={laplacian_var(upsampled):.0f}")
+          laplacian_var(upsampled) < laplacian_var(reference_texture) * 0.3,
+          f"reference={laplacian_var(reference_texture):.0f}  upsampled={laplacian_var(upsampled):.0f}")
 
-    print("\n[5] Video layer — decision logic on measured feature ranges")
-    genuine_frames = [{"faces": 1, "face_spectral_anomaly": 0.11, "noise_ratio": 0.95,
-                       "sharpness_ratio": 0.92, "color_delta": 14.0,
-                       "face_sharpness": 400.0}] * 6
+    print("\n[5] Video layer — decision logic on heuristic feature profiles")
+    baseline_frames = [{"faces": 1, "face_spectral_anomaly": 0.11, "noise_ratio": 0.95,
+                        "sharpness_ratio": 0.92, "color_delta": 14.0,
+                        "face_sharpness": 400.0}] * 6
     manipulated_frames = [{"faces": 1, "face_spectral_anomaly": 0.46, "noise_ratio": 0.18,
                            "sharpness_ratio": 0.12, "color_delta": 20.0,
                            "face_sharpness": 30.0}] * 6
-    g_score, _, _ = score_forensics(genuine_frames)
+    g_score, _, _ = score_forensics(baseline_frames)
     m_score, m_reasons, _ = score_forensics(manipulated_frames)
-    band("genuine feature profile", g_score, 0, 25)
+    band("baseline heuristic profile", g_score, 0, 25)
     band("manipulated feature profile", m_score, 55, 100)
     check("names the forensic artefacts", len(m_reasons) >= 3,
           f"{[r['name'] for r in m_reasons][:3]}")
@@ -279,13 +283,17 @@ def main() -> int:
 
     if has_cv:
         print("\n[6] Video layer — end-to-end pipeline")
+        video_status = video_det().status()["forensic"]
+        check("face-detector availability is reported explicitly",
+              video_status["face_detector"] or bool(video_status["note"]),
+              video_status["note"] or "OpenCV Haar cascade loaded")
         img_path = os.path.join(tmp, "frame.png")
-        cv2.imwrite(img_path, np.stack([natural] * 3, axis=-1).astype(np.uint8))
+        cv2.imwrite(img_path, np.stack([reference_texture] * 3, axis=-1).astype(np.uint8))
         rv = video_det().analyze(img_path)
         check("extracts frames and completes", rv.label != "UNKNOWN",
               f"score={rv.risk_score:.1f}  {rv.label}")
         check("produces thumbnails for the UI", len(rv.thumbnails) > 0)
-        check("natural-statistics frame is not flagged high", rv.risk_score < 70,
+        check("reference-texture fixture is not flagged high", rv.risk_score < 70,
               f"score={rv.risk_score:.1f}")
         print("      note: real-media validation is tools/calibrate_video.py — point it")
         print("            at your own genuine and deepfake folders before a demo.")
@@ -327,7 +335,13 @@ def main() -> int:
     check("feedback is attached to the scan",
           (row.get("feedback") or {}).get("verdict") == "scam")
     st = store.stats()
-    check("stats report the feedback", st["feedback"]["total"] >= 1)
+    check("test feedback is excluded from live agreement",
+          st["feedback"]["total"] == 0 and st["feedback_reviewed"] == 0)
+    check("test feedback is excluded from model training",
+          not store.feedback_training_set())
+    check("feedback agreement is distinguished from benchmark accuracy",
+          "feedback_agreement" in st and "live_accuracy" not in st
+          and st["feedback_reviewed"] == st["feedback"]["total"])
     check("learning loop runs without error",
           isinstance(trainer.refit_fusion_weights(), dict))
     tr = trainer.calibrate_thresholds()
@@ -515,6 +529,10 @@ def main() -> int:
 
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
+    if _TEST_DB:
+        for path in (_TEST_DB, _TEST_DB + "-wal", _TEST_DB + "-shm"):
+            if os.path.exists(path):
+                os.remove(path)
     return 0 if passed == total else 1
 
 
