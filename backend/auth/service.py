@@ -39,10 +39,11 @@ MAX_PER_HOUR_IP = 20
 
 
 def dev_code_echo_enabled(env: dict[str, str] | None = None) -> bool:
-    """Keep local OTP echo convenient, but disable it on Render by default."""
+    """Allow explicit local OTP echo, but never expose codes from Render."""
     settings = os.environ if env is None else env
-    default = "0" if settings.get("RENDER", "").lower() == "true" else "1"
-    return settings.get("PG_DEV_SHOW_CODE", default) != "0"
+    if settings.get("RENDER", "").strip().lower() == "true":
+        return False
+    return settings.get("PG_DEV_SHOW_CODE", "0").strip() == "1"
 
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$")

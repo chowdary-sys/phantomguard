@@ -136,9 +136,11 @@ backend service logs for the SMTP response if sending still fails.
 SMS has no free-forever option the way Gmail does, and Indian bulk routes additionally
 needs a gateway configured on the backend. The hosted backend must have the SMS provider
 and credentials set as environment variables (for example, on Render); local `.env`
-settings do not configure the hosted service. Without a real gateway, development mode
-prints the code to the backend console and may echo it in the browser, but that is not
-real SMS delivery and must not be used for production accounts.
+settings do not configure the hosted service. Without a gateway, local development can
+print the code to the backend console and show it on localhost when
+`PG_DEV_SHOW_CODE=1`. Hosted Render deployments never echo codes, even if that variable
+is accidentally enabled. This is not real SMS delivery and must not be used for production
+accounts.
 
 For an Indian Fast2SMS account, create a Smart OTP template after adding your DLT
 entity, approved sender ID, and OTP content template in Fast2SMS. Then set

@@ -92,10 +92,12 @@ def test_channel_detection() -> None:
         check(True, "email channel still validates the address")
 
 
-def test_dev_code_echo_is_off_on_render_by_default() -> None:
+def test_dev_code_echo_requires_explicit_local_opt_in() -> None:
     assert not auth.dev_code_echo_enabled({"RENDER": "true"})
-    assert auth.dev_code_echo_enabled({})
-    assert auth.dev_code_echo_enabled({"RENDER": "true", "PG_DEV_SHOW_CODE": "1"})
+    assert not auth.dev_code_echo_enabled({"RENDER": "true", "PG_DEV_SHOW_CODE": "1"})
+    assert not auth.dev_code_echo_enabled({})
+    assert auth.dev_code_echo_enabled({"PG_DEV_SHOW_CODE": "1"})
+    assert not auth.dev_code_echo_enabled({"PG_DEV_SHOW_CODE": "0"})
 
 
 def test_masking() -> None:
