@@ -246,6 +246,48 @@ async def auth_config():
     }
 
 
+@app.post("/api/auth/register")
+async def register_password_account(request: Request, payload: dict = Body(...)):
+    try:
+        return await in_thread(
+            auth.register_password_account,
+            payload.get("email", ""),
+            payload.get("password", ""),
+            request.headers.get("user-agent", ""),
+            client_ip(request),
+        )
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
+@app.post("/api/auth/password-login")
+async def password_login(request: Request, payload: dict = Body(...)):
+    try:
+        return await in_thread(
+            auth.login_with_password,
+            payload.get("email", ""),
+            payload.get("password", ""),
+            client_ip(request),
+            request.headers.get("user-agent", ""),
+        )
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
+@app.post("/api/auth/password")
+async def update_password(payload: dict = Body(...),
+                          user: dict = Depends(require_user)):
+    try:
+        fresh = await in_thread(
+            auth.set_password, user["id"],
+            payload.get("current_password", ""),
+            payload.get("new_password", ""),
+        )
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.message)
+    return {"ok": True, "user": auth.public_user(fresh)}
+
+
 @app.post("/api/auth/request-code")
 async def request_code(request: Request, payload: dict = Body(...)):
     ip = client_ip(request)

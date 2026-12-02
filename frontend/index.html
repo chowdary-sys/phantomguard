@@ -151,11 +151,46 @@
     <div class="gate-right">
       <div class="auth-card" id="auth-card">
 
-        <!-- step 1: sign in with a mobile number or email -->
-        <div class="auth-step" data-step="email">
-          <h2>Sign in with your phone</h2>
-          <p class="muted">We'll text you a one-time code. No password to
-             remember, none to leak.</p>
+        <!-- Password sign-in does not depend on an email or SMS provider. -->
+        <div class="auth-step" data-step="password">
+          <h2 id="password-auth-heading">Sign in</h2>
+          <p class="muted" id="password-auth-description">
+            Sign in with your email and password, or create an account. No email or SMS service is needed.
+          </p>
+          <label class="field"><span>Email address</span>
+            <input type="email" id="auth-account-email" placeholder="you@example.com"
+                   autocomplete="email" inputmode="email" spellcheck="false"
+                   maxlength="254"></label>
+          <label class="field"><span>Password</span>
+            <input type="password" id="auth-account-password"
+                   autocomplete="current-password" minlength="12" maxlength="256"></label>
+          <label class="field" id="auth-confirm-password-field" hidden>
+            <span>Confirm password</span>
+            <input type="password" id="auth-account-password-confirm"
+                   autocomplete="new-password" minlength="12" maxlength="256"></label>
+          <button class="btn primary block" id="btn-password-auth">Sign in</button>
+          <div class="auth-security-option">
+            <span id="password-auth-toggle-label">New to PhantomGuard?</span>
+            <button type="button" class="linkish" id="btn-toggle-password-mode">Create account</button>
+          </div>
+          <div class="auth-security-option">
+            <span>Already have an account?</span>
+            <button type="button" class="linkish" id="btn-show-code">
+              Use an email/SMS code instead
+            </button>
+          </div>
+          <div class="auth-security-option">
+            <span>Set up a fallback?</span>
+            <button type="button" class="linkish" id="btn-show-security">
+              Use your security question
+            </button>
+          </div>
+        </div>
+
+        <!-- Optional legacy code sign-in; password sign-in needs no provider. -->
+        <div class="auth-step" data-step="email" hidden>
+          <h2>Sign in with a one-time code</h2>
+          <p class="muted">Optional code sign-in requires an email or SMS delivery provider.</p>
           <div class="auth-tabs" id="auth-tabs" role="tablist"
                aria-label="Choose your sign-in method">
             <button type="button" class="auth-tab is-on" data-channel="sms"
@@ -177,16 +212,16 @@
           <button class="btn primary block" id="btn-send-code">Text me a sign-in code</button>
           <div class="auth-note" id="auth-mode-note"></div>
           <div class="auth-security-option">
-            <span>Already set up question sign-in?</span>
-            <button type="button" class="linkish" id="btn-show-security">
-              Use your security question
+            <span>Prefer password sign-in?</span>
+            <button type="button" class="linkish" id="btn-show-password">
+              Back to password
             </button>
           </div>
         </div>
 
         <div class="auth-step" data-step="security" hidden>
           <button type="button" class="auth-back" id="auth-security-back">
-            Use a one-time code instead
+            Back to password sign-in
           </button>
           <h2>Sign in with your security question</h2>
           <p class="muted">Use the same account identifier, question, and answer you saved in your Profile.</p>
@@ -204,10 +239,10 @@
                    maxlength="256" placeholder="Enter your private answer">
           </label>
           <button type="button" class="btn primary block" id="btn-security-login">
-            Sign in without a code
+            Sign in with security answer
           </button>
           <div class="auth-note">
-            This works only after setup in Profile. If you have not enrolled, use one-time-code sign-in.
+            This works only after setup in Profile. A password is recommended as the primary sign-in method.
           </div>
         </div>
 
@@ -484,7 +519,7 @@
       <!-- ============ PROFILE ============ -->
       <section class="view" data-view="profile" hidden>
         <header class="view-head">
-          <div><h2>Profile</h2><p>Your account, monitoring, and sign-in delivery status.</p></div>
+          <div><h2>Profile</h2><p>Your account, password, and monitoring settings.</p></div>
         </header>
 
         <div class="card profile-card">
@@ -503,8 +538,26 @@
         </div>
 
         <div class="card profile-card">
+          <h3>Account password</h3>
+          <p class="muted" id="profile-password-note">Checking password setup…</p>
+          <label class="field" id="profile-current-password-field">
+            <span>Current password</span>
+            <input id="profile-current-password" type="password"
+                   autocomplete="current-password" maxlength="256"></label>
+          <label class="field"><span>New password (at least 12 characters)</span>
+            <input id="profile-new-password" type="password"
+                   autocomplete="new-password" minlength="12" maxlength="256"></label>
+          <label class="field"><span>Confirm new password</span>
+            <input id="profile-confirm-password" type="password"
+                   autocomplete="new-password" minlength="12" maxlength="256"></label>
+          <button type="button" class="btn small" id="btn-save-password">
+            Save password
+          </button>
+        </div>
+
+        <div class="card profile-card">
           <h3>Sign-in and recovery methods</h3>
-          <p class="muted">Link another email address or mobile number after verifying its one-time code.</p>
+          <p class="muted">Optional: verify and link another email address or mobile number for code sign-in.</p>
           <div class="profile-details">
             <div><span>Email</span><strong id="profile-link-email">Checking…</strong></div>
             <div><span>Mobile</span><strong id="profile-link-phone">Checking…</strong></div>
@@ -538,7 +591,7 @@
 
         <div class="card profile-card">
           <h3>Security-question sign-in</h3>
-          <p class="muted">Set a question and a unique answer to sign in without receiving a code. Security answers are weaker than OTP; avoid public facts and use an invented answer or private phrase.</p>
+          <p class="muted">Optional fallback if you cannot use your password. Security answers are weaker than passwords; use an invented private phrase, not a public fact.</p>
           <p class="muted" id="profile-security-state" role="status" aria-live="polite">
             Checking security-question setup…
           </p>

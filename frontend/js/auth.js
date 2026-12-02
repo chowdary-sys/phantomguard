@@ -5,7 +5,7 @@ const Auth = (() => {
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
   const state = { destination: '', channel: 'sms', config: null, terms: null,
-                  user: null, resendAt: 0 };
+                  user: null, resendAt: 0, passwordMode: 'login' };
 
   /** Email or phone: everything downstream reads from one place. */
   function setChannel(channel) {
@@ -55,11 +55,8 @@ const Auth = (() => {
       el.hidden = true;
       return;
     }
-    const missing = cfg.smtp_missing?.length ? cfg.smtp_missing : ['PG_SMTP_*'];
     el.textContent =
-      'No mail server is configured yet. Set ' +
-      `${missing.join(', ')} for real delivery. Development codes appear only ` +
-      'on localhost when enabled.';
+      'Email code delivery is unavailable. Use password sign-in, or configure an email provider on the backend.';
   }
   let onSignedIn = () => {};
 
@@ -77,6 +74,9 @@ const Auth = (() => {
     if (name === 'email') {
       const input = state.channel === 'sms' ? $('#auth-phone') : $('#auth-email');
       setTimeout(() => input?.focus(), 60);
+    }
+    if (name === 'password') {
+      setTimeout(() => $('#auth-account-email').focus(), 60);
     }
     if (name === 'security') {
       setTimeout(() => $('#security-identifier').focus(), 60);
@@ -96,6 +96,57 @@ const Auth = (() => {
   }
 
   const otpValue = () => $$('#otp-row input').map((i) => i.value).join('');
+
+  function renderPasswordMode() {
+    const registering = state.passwordMode === 'register';
+    $('#password-auth-heading').textContent = registering ? 'Create your account' : 'Sign in';
+    $('#password-auth-description').textContent = registering
+      ? 'Create a private account with an email address and password. Email ownership is not verified.'
+      : 'Sign in with your email and password. No email or SMS service is needed.';
+    $('#auth-confirm-password-field').hidden = !registering;
+    $('#auth-account-password').autocomplete =
+      registering ? 'new-password' : 'current-password';
+    $('#btn-password-auth').textContent = registering ? 'Create account' : 'Sign in';
+    $('#password-auth-toggle-label').textContent =
+      registering ? 'Already have an account?' : 'New to PhantomGuard?';
+    $('#btn-toggle-password-mode').textContent =
+      registering ? 'Sign in' : 'Create account';
+  }
+
+  async function passwordAuth() {
+    const email = $('#auth-account-email').value.trim();
+    const password = $('#auth-account-password').value;
+    const registering = state.passwordMode === 'register';
+    if (!email || !$('#auth-account-email').checkValidity()) {
+      return fail('Enter a valid email address.');
+    }
+    if (!password) return fail('Enter your password.');
+    if (registering && password.length < 12) {
+      return fail('Use a password with at least 12 characters.');
+    }
+    if (registering &&
+        password !== $('#auth-account-password-confirm').value) {
+      return fail('The passwords do not match.');
+    }
+
+    const button = $('#btn-password-auth');
+    button.disabled = true;
+    button.textContent = registering ? 'Creating account…' : 'Signing in…';
+    try {
+      const result = registering
+        ? await API.registerAccount(email, password)
+        : await API.passwordLogin(email, password);
+      API.setToken(result.token);
+      state.user = result.user;
+      await afterSignIn(result.user);
+    } catch (e) {
+      step('password');
+      fail(e.message);
+    } finally {
+      button.disabled = false;
+      renderPasswordMode();
+    }
+  }
 
   function clearOtp() {
     $$('#otp-row input').forEach((i) => { i.value = ''; });
@@ -153,7 +204,8 @@ const Auth = (() => {
       fail(e.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Send me a code';
+      btn.textContent =
+        state.channel === 'sms' ? 'Text me a sign-in code' : 'Email me a sign-in code';
     }
   }
 
@@ -212,7 +264,7 @@ const Auth = (() => {
       fail(e.message);
     } finally {
       button.disabled = false;
-      button.textContent = 'Sign in without a code';
+      button.textContent = 'Sign in with security answer';
     }
   }
 
@@ -349,8 +401,24 @@ const Auth = (() => {
     // the click Event as their first argument.
     $('#btn-send-code').addEventListener('click', () => sendCode());
     $('#btn-show-security').addEventListener('click', () => step('security'));
-    $('#auth-security-back').addEventListener('click', () => step('email'));
+    $('#auth-security-back').addEventListener('click', () => step('password'));
     $('#btn-security-login').addEventListener('click', securityLogin);
+    $('#btn-password-auth').addEventListener('click', passwordAuth);
+    $('#btn-toggle-password-mode').addEventListener('click', () => {
+      state.passwordMode = state.passwordMode === 'register' ? 'login' : 'register';
+      renderPasswordMode();
+      $('#auth-error').hidden = true;
+      $('#auth-account-password').value = '';
+      $('#auth-account-password-confirm').value = '';
+    });
+    $('#btn-show-code').addEventListener('click', () => step('email'));
+    $('#btn-show-password').addEventListener('click', () => step('password'));
+    ['#auth-account-email', '#auth-account-password',
+      '#auth-account-password-confirm'].forEach((sel) => {
+      $(sel).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') passwordAuth();
+      });
+    });
     ['#auth-email', '#auth-phone'].forEach((sel) => {
       $(sel).addEventListener('keydown', (e) => {
         if (e.key === 'Enter') sendCode();
@@ -371,9 +439,10 @@ const Auth = (() => {
     $('#btn-consent-grant').addEventListener('click', grantConsent);
     $('#btn-consent-skip').addEventListener('click', skipConsent);
     $('#btn-signout').addEventListener('click', signOut);
-    API.onUnauthorized(() => { showScreen('gate'); step('email'); });
+    API.onUnauthorized(() => { showScreen('gate'); step('password'); });
 
     try { state.config = await API.authConfig(); } catch (_) {}
+    renderPasswordMode();
     renderSecurityQuestions();
     if (state.config) {
       const cc = state.config.default_country_code;
@@ -395,7 +464,7 @@ const Auth = (() => {
       }
     }
     showScreen('gate');
-    step('email');
+    step('password');
   }
 
   return { init, signOut, showScreen, renderConsent, get user() { return state.user; },

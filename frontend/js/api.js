@@ -51,6 +51,12 @@ const API = (() => {
 
     /* ---- auth ---- */
     authConfig: () => req('/api/auth/config'),
+    registerAccount: (email, password) =>
+      json('/api/auth/register', { email, password }),
+    passwordLogin: (email, password) =>
+      json('/api/auth/password-login', { email, password }),
+    setPassword: (current_password, new_password) =>
+      json('/api/auth/password', { current_password, new_password }),
     // destination is an email address or a phone number; channel says which.
     requestCode: (destination, channel = 'email') =>
       json('/api/auth/request-code', { destination, channel }),

@@ -1,10 +1,10 @@
 """
-PhantomGuard - passwordless authentication (email/SMS OTP and optional
+PhantomGuard authentication (email/password, optional email/SMS OTP, and
 security-question sign-in).
 
 Design notes, because auth is the part that is easy to get subtly wrong:
 
-  * No passwords are stored, so there is nothing to leak or reuse.
+  * Passwords use salted PBKDF2 hashes; plaintext is never stored.
   * One-time codes are stored as a salted SHA-256 hash, never in plaintext, so a
     stolen database does not hand an attacker a working login code.
   * Codes expire in 10 minutes, are single-use, and allow 5 wrong attempts
@@ -45,9 +45,14 @@ SECURITY_LOGIN_WINDOW = 15 * 60
 SECURITY_ANSWER_MIN_LENGTH = 8
 SECURITY_ANSWER_MAX_LENGTH = 256
 SECURITY_ANSWER_KDF_ITERATIONS = 600_000
+PASSWORD_MIN_LENGTH = 12
+PASSWORD_MAX_LENGTH = 256
+PASSWORD_KDF_ITERATIONS = 600_000
+MAX_REGISTRATIONS_PER_HOUR_IP = 10
+PASSWORD_LOGIN_ERROR = "Email or password is incorrect."
 SECURITY_LOGIN_ERROR = (
-    "Sign-in details could not be verified. Use OTP sign-in if this method "
-    "has not been set up, or wait before trying again."
+    "Sign-in details could not be verified. Use password sign-in if this "
+    "method has not been set up, or wait before trying again."
 )
 SECURITY_QUESTIONS = {
     "first_school": "What was the name of your first school?",
@@ -83,6 +88,8 @@ CREATE TABLE IF NOT EXISTS users (
     security_question_id TEXT,
     security_answer_salt TEXT,
     security_answer_hash TEXT,
+    password_salt TEXT,
+    password_hash TEXT,
     CHECK (email IS NOT NULL OR phone IS NOT NULL)
 );
 -- email and phone are already indexed by their UNIQUE constraints.
@@ -120,6 +127,12 @@ CREATE TABLE IF NOT EXISTS security_login_attempts (
     window_start REAL NOT NULL,
     locked_until REAL NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS account_registration_attempts (
+    ip_hash    TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_registration_ip_time
+    ON account_registration_attempts(ip_hash, created_at);
 """
 
 _ready = False
@@ -136,7 +149,7 @@ class AuthError(Exception):
 
 
 def _migrate(c: sqlite3.Connection) -> None:
-    """Bring a pre-phone database up to the email-or-phone identity model.
+    """Bring existing account tables up to the current identity model.
 
     Idempotent: both steps check for the new column first, so starting the
     server repeatedly is harmless.
@@ -166,6 +179,8 @@ def _migrate(c: sqlite3.Connection) -> None:
                         security_question_id TEXT,
                         security_answer_salt TEXT,
                         security_answer_hash TEXT,
+                        password_salt TEXT,
+                        password_hash TEXT,
                         CHECK (email IS NOT NULL OR phone IS NOT NULL)
                     )""")
                 c.execute("""
@@ -187,7 +202,7 @@ def _migrate(c: sqlite3.Connection) -> None:
 
         cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
         for column in ("security_question_id", "security_answer_salt",
-                       "security_answer_hash"):
+                       "security_answer_hash", "password_salt", "password_hash"):
             if column not in cols:
                 c.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
 
@@ -215,7 +230,9 @@ def conn() -> sqlite3.Connection:
 # helpers
 # --------------------------------------------------------------------------
 def normalise_email(email: str) -> str:
-    email = (email or "").strip().lower()
+    if not isinstance(email, str):
+        raise AuthError("That does not look like a valid email address.")
+    email = email.strip().lower()
     if not EMAIL_RE.match(email) or len(email) > 254:
         raise AuthError("That does not look like a valid email address.")
     return email
@@ -274,6 +291,24 @@ def _hash(value: str, salt: str) -> str:
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _password_hash(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt),
+        PASSWORD_KDF_ITERATIONS,
+    ).hex()
+
+
+def _validate_password(password: str) -> str:
+    if not isinstance(password, str) or not (
+        PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH
+    ):
+        raise AuthError(
+            f"Use a password between {PASSWORD_MIN_LENGTH} and "
+            f"{PASSWORD_MAX_LENGTH} characters."
+        )
+    return password
 
 
 def _generate_code() -> str:
@@ -342,6 +377,160 @@ def ensure_user(destination: str, channel: str = "email") -> dict:
     store.record_event("auth", "New account created for "
                        + mask_destination(destination, channel), severity="info")
     return get_user_by_destination(destination, channel)   # type: ignore[return-value]
+
+
+def _password_attempt_key(kind: str, value: str) -> str:
+    digest = hashlib.sha256(
+        f"phantomguard-password-login:{kind}:{value}".encode("utf-8")
+    ).hexdigest()
+    return f"{kind}:{digest}"
+
+
+def register_password_account(email: str, password: str,
+                              user_agent: str | None = None,
+                              ip: str | None = None) -> dict:
+    email = normalise_email(email)
+    password = _validate_password(password)
+    c = conn()
+    now = time.time()
+    uid = uuid.uuid4().hex[:16]
+    token = secrets.token_urlsafe(32)
+    expires = now + SESSION_TTL
+    ip_hash = hashlib.sha256((ip or "unknown").encode("utf-8")).hexdigest()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        c.execute(
+            "DELETE FROM account_registration_attempts WHERE created_at<=?",
+            (now - 3600,),
+        )
+        attempts = c.execute(
+            "SELECT COUNT(*) FROM account_registration_attempts "
+            "WHERE ip_hash=? AND created_at>?",
+            (ip_hash, now - 3600),
+        ).fetchone()[0]
+        if attempts >= MAX_REGISTRATIONS_PER_HOUR_IP:
+            raise AuthError("Too many accounts created from this network. Try again later.",
+                            status=429, retry_after=3600)
+        if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+            raise AuthError("An account with that email already exists. Sign in instead.",
+                            status=409)
+        first = c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+        salt = secrets.token_hex(16)
+        password_digest = _password_hash(password, salt)
+        c.execute(
+            "INSERT INTO users (id, email, display_name, created_at, is_owner, "
+            "password_salt, password_hash) VALUES (?,?,?,?,?,?,?)",
+            (uid, email, email.split("@", 1)[0][:80], now, int(first),
+             salt, password_digest),
+        )
+        c.execute(
+            "INSERT INTO sessions (id, token_hash, user_id, created_at, expires_at, "
+            "last_seen, user_agent) VALUES (?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex[:16], _token_hash(token), uid, now, expires, now,
+             (user_agent or "")[:200]),
+        )
+        c.execute(
+            "INSERT INTO account_registration_attempts (ip_hash, created_at) "
+            "VALUES (?,?)", (ip_hash, now),
+        )
+        c.commit()
+    except sqlite3.IntegrityError as exc:
+        if c.in_transaction:
+            c.rollback()
+        if get_user_by_email(email):
+            raise AuthError(
+                "An account with that email already exists. Sign in instead.",
+                status=409,
+            ) from exc
+        raise
+    except Exception:
+        if c.in_transaction:
+            c.rollback()
+        raise
+
+    store.record_event("auth", "New password account created for "
+                       + mask_destination(email, "email"), severity="info")
+    return {"token": token, "expires_at": expires,
+            "user": public_user(get_user(uid) or {})}
+
+
+def login_with_password(email: str, password: str, ip: str | None = None,
+                        user_agent: str | None = None) -> dict:
+    email = normalise_email(email)
+    supplied = password if isinstance(password, str) else ""
+    password_length_valid = PASSWORD_MIN_LENGTH <= len(supplied) <= PASSWORD_MAX_LENGTH
+    candidate = supplied[:PASSWORD_MAX_LENGTH]
+    ip_value = ip or "unknown"
+    destination_key = _password_attempt_key(
+        "destination_ip", email + "\0" + ip_value
+    )
+    ip_key = _password_attempt_key("ip", ip_value)
+    keys = [destination_key, ip_key]
+    now = time.time()
+    c = conn()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        _check_security_attempt_limit(c, keys, now)
+        row = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        user = _user(row) if row else None
+        salt = (user or {}).get("password_salt") or ("00" * 16)
+        expected = (user or {}).get("password_hash") or ("00" * 32)
+        actual = _password_hash(candidate, salt)
+        matches = hmac.compare_digest(actual, expected)
+        if not (user and user.get("password_hash") and matches
+                and password_length_valid):
+            _record_security_failure(c, keys, now)
+            c.commit()
+            raise AuthError(PASSWORD_LOGIN_ERROR, status=401)
+
+        c.execute("DELETE FROM security_login_attempts WHERE bucket_key=?",
+                  (destination_key,))
+        c.execute("UPDATE users SET last_login_at=? WHERE id=?",
+                  (now, user["id"]))
+        token = secrets.token_urlsafe(32)
+        expires = now + SESSION_TTL
+        c.execute(
+            "INSERT INTO sessions (id, token_hash, user_id, created_at, expires_at, "
+            "last_seen, user_agent) VALUES (?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex[:16], _token_hash(token), user["id"], now, expires,
+             now, (user_agent or "")[:200]),
+        )
+        c.commit()
+    except Exception:
+        if c.in_transaction:
+            c.rollback()
+        raise
+
+    store.record_event("auth", f"{mask_destination(email, 'email')} signed in "
+                       "with a password", severity="info",
+                       data={"user_id": user["id"]})
+    return {"token": token, "expires_at": expires,
+            "user": public_user(get_user(user["id"]) or user)}
+
+
+def set_password(user_id: str, current_password: str,
+                 new_password: str) -> dict:
+    new_password = _validate_password(new_password)
+    user = get_user(user_id)
+    if not user:
+        raise AuthError("Account not found.", status=404)
+    if user.get("password_hash"):
+        current = current_password if isinstance(current_password, str) else ""
+        salt = user.get("password_salt") or ("00" * 16)
+        actual = _password_hash(current[:PASSWORD_MAX_LENGTH], salt)
+        if not hmac.compare_digest(actual, user["password_hash"]):
+            raise AuthError("Current password is incorrect.", status=401)
+
+    salt = secrets.token_hex(16)
+    digest = _password_hash(new_password, salt)
+    conn().execute(
+        "UPDATE users SET password_salt=?, password_hash=? WHERE id=?",
+        (salt, digest, user_id),
+    )
+    conn().commit()
+    store.record_event("auth", "Account password updated", severity="info",
+                       data={"user_id": user_id})
+    return get_user(user_id) or {}
 
 
 def link_identifier(user_id: str, destination: str, channel: str) -> dict:
@@ -748,6 +937,8 @@ def cleanup() -> None:
     c.execute("DELETE FROM otp_codes WHERE expires_at < ?", (now - 86400,))
     c.execute("DELETE FROM security_login_attempts WHERE window_start < ?",
               (now - SECURITY_LOGIN_WINDOW,))
+    c.execute("DELETE FROM account_registration_attempts WHERE created_at<=?",
+              (now - 3600,))
     c.commit()
 
 
@@ -766,4 +957,5 @@ def public_user(user: dict) -> dict[str, Any]:
         "consent": user.get("consent"),
         "security_question_id": user.get("security_question_id"),
         "has_security_question": bool(user.get("security_answer_hash")),
+        "has_password": bool(user.get("password_hash")),
     }

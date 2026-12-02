@@ -369,6 +369,13 @@ Harsha`,
       $('#profile-phone').textContent = user.phone || 'Not linked';
       $('#profile-email').textContent = user.email || 'Not linked';
       $('#profile-display-name').value = user.display_name || '';
+      $('#profile-password-note').textContent = user.has_password
+        ? 'Password sign-in is enabled. Enter your current password to change it.'
+        : 'No password is set. Choose one to enable sign-in without email or SMS delivery.';
+      $('#profile-current-password-field').hidden = !user.has_password;
+      $('#profile-current-password').value = '';
+      $('#profile-new-password').value = '';
+      $('#profile-confirm-password').value = '';
       $('#profile-link-email').textContent = user.email || 'Not linked';
       $('#profile-link-phone').textContent = user.phone || 'Not linked';
       const questions = authConfig.security_questions || [];
@@ -553,12 +560,43 @@ Harsha`,
       $('#profile-security-confirm').value = '';
       $('#profile-security-state').textContent =
         'Security-question sign-in is enabled. Your answer is stored as a salted hash.';
-      toast('Security question saved', 'You can use it instead of an OTP at sign-in.', 'ok');
+      toast('Security question saved', 'You can use it as an alternative to your password.', 'ok');
     } catch (e) {
       toast('Could not save security question', e.message, 'err');
     } finally {
       button.disabled = false;
       button.textContent = 'Save security question';
+    }
+  }
+
+  async function savePassword() {
+    const current = $('#profile-current-password').value;
+    const next = $('#profile-new-password').value;
+    const confirmation = $('#profile-confirm-password').value;
+    if (next.length < 12 || next.length > 256) {
+      return toast('Password is too short', 'Use 12 to 256 characters.', 'err');
+    }
+    if (next !== confirmation) {
+      return toast('Passwords do not match', 'Enter the new password twice.', 'err');
+    }
+
+    const button = $('#btn-save-password');
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    try {
+      await API.setPassword(current, next);
+      $('#profile-current-password').value = '';
+      $('#profile-new-password').value = '';
+      $('#profile-confirm-password').value = '';
+      $('#profile-current-password-field').hidden = false;
+      $('#profile-password-note').textContent =
+        'Password sign-in is enabled. Enter your current password to change it.';
+      toast('Password saved', 'You can now sign in without email or SMS delivery.', 'ok');
+    } catch (e) {
+      toast('Could not save password', e.message, 'err');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Save password';
     }
   }
 
@@ -1716,6 +1754,7 @@ Harsha`,
     $('#btn-profile-link-send').addEventListener('click', sendProfileLinkCode);
     $('#btn-profile-link-verify').addEventListener('click', verifyProfileLink);
     $('#btn-profile-link-cancel').addEventListener('click', cancelProfileLink);
+    $('#btn-save-password').addEventListener('click', savePassword);
     $('#btn-save-security-question').addEventListener('click', saveSecurityQuestion);
     $('#btn-profile-logout-all').addEventListener('click', signOutEverywhere);
 

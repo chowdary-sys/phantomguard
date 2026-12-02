@@ -5,8 +5,9 @@
 Probability Score (SEPS)**, and runs as a **24/7 on-device protection agent** that improves
 from your own confirmed verdicts.
 
-Users sign in by default with a **mobile number + SMS one-time code** (email remains
-available as an alternate), grant **explicit, itemised permission**
+Users sign in by default with an **email address and password**; no email or SMS
+delivery provider is needed for account creation or sign-in. They grant
+**explicit, itemised permission**
 before anything is monitored, and get their **own private area** to check messages,
 recordings and clips. A built-in local guide answers questions about the website without
 requiring an AI provider key.
@@ -58,7 +59,7 @@ Before making a hosted deployment public:
 - Publish the included favicon, Privacy Policy, and Terms and Conditions pages.
 - Replace the pre-launch operator, jurisdiction, contact, hosting, and retention notices
   in those legal pages with reviewed, deployment-specific information.
-- Configure and test the SMS gateway and any other delivery integrations on the backend.
+- Configure and test optional email/SMS delivery only if you want to offer one-time-code sign-in.
 
 Do not treat the default hosting URL or the legal-page placeholders as a production launch.
 
@@ -66,58 +67,45 @@ Do not treat the default hosting URL or the legal-page placeholders as a product
 
 ## Accounts, sign-in and permission
 
-### Sign in with a mobile number and SMS code
+### Email and password sign-in
 
-No passwords — there is nothing to reuse and nothing to leak. The sign-in screen defaults
-to mobile/SMS; users can switch to email if needed:
-
-1. Enter a mobile number (a bare national number uses `PG_DEFAULT_COUNTRY_CODE`, default
-   `+91`).
-2. PhantomGuard sends a 6-digit code by SMS when an SMS gateway is configured.
-3. Enter the code to sign in. Email remains available from the alternate tab.
-
-Both channels use the **same** code rules: the same salted hash, the same expiry, the same
-attempt counting and the same constant-time comparison. Only the delivery differs, so
-phone sign-in cannot end up with weaker rules than email.
+Create an account with an email address and a password of at least 12 characters.
+Password registration and sign-in work without an SMTP/SMS provider or any delivery
+environment variables. The email is used as the account identifier and is **not verified**
+by this no-provider flow, so users should not treat it as proof of identity.
 
 | Property | Implementation |
 |---|---|
-| Codes at rest | salted SHA-256 hash — a stolen database yields no working code |
-| Expiry | 10 minutes, single-use, burned after 5 wrong attempts |
-| Comparison | `hmac.compare_digest`, constant-time |
-| Rate limits | 45 s resend cooldown, 6/hour per destination, 20/hour per IP |
-| Sessions | 256-bit random tokens; only the **hash** is stored, so nothing in the database can be replayed |
-| Logged identifiers | masked, so `chowdary…@gmail.com` and `+91…210` never appear in full |
+| Passwords at rest | per-account salted PBKDF2-HMAC-SHA256, 600,000 iterations |
+| Login errors | same response for unknown email and incorrect password |
+| Rate limits | 5 failed attempts per email/IP and 25 per IP per 15 minutes |
+| Sessions | 256-bit random tokens; only the **hash** is stored |
+| Migration | existing databases gain nullable password fields without losing accounts |
 
-**One phone is one account.** Numbers are stored in E.164, so `9876543210`,
-`098765-43210` and `+91 98765 43210` are the same person rather than three accounts
-with three separate histories. A bare national number takes
-`PG_DEFAULT_COUNTRY_CODE`, which defaults to `+91`.
-
-An account may hold an email, a phone, or both. `POST /api/auth/link` adds the second
-one to an account that is already signed in, and it verifies a code sent to the new
-identifier first, so nobody can claim a number they do not control.
-
-Existing databases are migrated in place on first start. The `users` table is rebuilt
-to allow a phone-only account, every account is carried across unchanged, and the step
-is skipped on later starts. Security-question fields are added to existing accounts
-without changing their current sign-in method.
+Users can set or change a password from **Profile → Account password**. Existing users
+who still have access through a configured code-delivery provider or a saved security
+question can sign in and set their initial password there.
 
 ### Optional security-question sign-in
 
-After signing in with an OTP, open **Profile → Security-question sign-in** and save a
-question and answer. Later, use the same account identifier, question, and answer on the
-sign-in screen to start a session without receiving a code. OTP sign-in remains available
-if the answer is forgotten, and is required before an account can enroll for the first time.
+After signing in, open **Profile → Security-question sign-in** and save a question and
+answer. Later, use the same account identifier, question, and answer on the sign-in
+screen. This is an optional fallback and does not require email or SMS delivery.
 
-Security questions are weaker than OTP. Use a unique invented answer or private phrase,
-not a fact someone could find online. Answers are normalized, salted, and stored as a
-600,000-round PBKDF2-HMAC-SHA256 hash; failed attempts are rate-limited per account/IP.
+Security questions are weaker than passwords. Use a unique invented answer or private
+phrase, not a fact someone could find online. Answers are normalized, salted, and stored
+as a 600,000-round PBKDF2-HMAC-SHA256 hash; failed attempts are rate-limited per account/IP.
 The answer itself is never returned to the browser or written to logs.
 
-To send real email, copy `.env.example` to `.env` and fill in four values. The file is
-read at startup and is gitignored, so credentials stay on the machine and survive closing
-the shell:
+### Optional email/SMS code sign-in
+
+Email and SMS one-time-code sign-in and linking another contact method remain optional.
+They are not needed for password account creation, sign-in, or password changes.
+To enable code delivery, copy `.env.example` to `.env` for local development or set the
+provider variables on the backend host. Never put those credentials in Vercel frontend
+settings or source control.
+
+For SMTP, use an app password rather than an account password:
 
 ```ini
 PG_SMTP_HOST=smtp.gmail.com
@@ -126,9 +114,8 @@ PG_SMTP_USER=you@gmail.com
 PG_SMTP_PASS=your16charapppassword
 ```
 
-Gmail is free for 500 messages a day and needs an **app password**, not your account
-password, which means 2-step verification must be on. `.env.example` also lists Brevo and
-Mailjet as free alternatives. Anything already exported in the shell overrides the file.
+`.env.example` also lists Brevo and Mailjet alternatives. Anything already exported in
+the shell overrides the file.
 
 Prove delivery works before you rely on it:
 
@@ -136,26 +123,17 @@ Prove delivery works before you rely on it:
 python run.py --test-email you@example.com
 ```
 
-For the hosted website, the frontend on Vercel calls the separate API service
-configured in `frontend/config.js`. Local `.env` values do not reach that service.
-Add `PG_SMTP_HOST`, `PG_SMTP_PORT`, `PG_SMTP_USER`, `PG_SMTP_PASS`, and optionally
-`PG_SMTP_FROM` in the Render backend service's environment settings, then restart or
-redeploy it. Keep credentials out of Vercel frontend settings and source control.
-Afterward, the sign-in page should report that email delivery is enabled. Check the
-backend service logs for the SMTP response if sending still fails.
-Failed or unconfigured email delivery never prints the OTP unless
-`PG_DEV_SHOW_CODE=1` is explicitly enabled for local development; Render never echoes it.
+For hosted code delivery, configure `PG_SMTP_HOST`, `PG_SMTP_PORT`, `PG_SMTP_USER`,
+`PG_SMTP_PASS`, and optionally `PG_SMTP_FROM` on the backend service, then redeploy it.
+Local `.env` values do not reach that service. Failed or unconfigured delivery never
+prints an OTP in production; development code echo is localhost-only.
 
 ### Codes by text message
 
-SMS has no free-forever option the way Gmail does, and Indian bulk routes additionally
-needs a gateway configured on the backend. The hosted backend must have the SMS provider
-and credentials set as environment variables (for example, on Render); local `.env`
-settings do not configure the hosted service. Without a gateway, local development can
-print the code to the backend console and show it on localhost when
-`PG_DEV_SHOW_CODE=1`. Hosted Render deployments never echo codes, even if that variable
-is accidentally enabled. This is not real SMS delivery and must not be used for production
-accounts.
+SMS delivery also remains optional. To enable it, configure the selected provider and
+credentials on the backend host; local `.env` settings do not configure a hosted service.
+Without a gateway, code sign-in through SMS is unavailable, but email/password sign-in
+continues to work.
 
 For an Indian Fast2SMS account, create a Smart OTP template after adding your DLT
 entity, approved sender ID, and OTP content template in Fast2SMS. Then set
@@ -179,10 +157,10 @@ Set `PG_SMS_PROVIDER` plus that provider's credentials in `.env`, then check it:
 python run.py --test-sms "98765 43210"
 ```
 
-Until a delivery provider is configured, PhantomGuard can run in **dev mode**, printing the
-code to the console. For local testing, the code is also shown beneath the destination only
-on `localhost` when dev echo is enabled. Hosted environments should keep
-`PG_DEV_SHOW_CODE=0`; never expose sign-in codes on a public site.
+Until a delivery provider is configured, one-time-code sign-in is unavailable; email and
+password sign-in still works. For local testing only, development codes can be printed to
+the console and shown on `localhost` when dev echo is enabled. Hosted environments should
+keep `PG_DEV_SHOW_CODE=0`; never expose sign-in codes on a public site.
 
 ### Scam alerts
 
@@ -468,7 +446,7 @@ phantomguard/
 ├─ backend/
 │  ├─ app.py                   FastAPI application (auth, consent, scanning)
 │  ├─ auth/
-│  │  ├─ service.py            accounts, one-time codes, sessions, consent
+│  │  ├─ service.py            password accounts, optional codes, sessions, consent
 │  │  ├─ mailer.py             SMTP OTP delivery, local-only dev echo
 │  │  └─ sms.py                SMS delivery, local-only dev echo
 │  ├─ assistant/
@@ -505,12 +483,17 @@ phantomguard/
 
 ## API
 
-All endpoints below except `/api/auth/*`, `/api/public/engines` and `/api/health`
-require `Authorization: Bearer <token>`.
+Public authentication endpoints (`config`, `register`, `password-login`,
+`request-code`, `verify`, and `security-login`), `/api/public/engines`, and
+`/api/health` do not require a token. Other endpoints require
+`Authorization: Bearer <token>`.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/auth/config` | delivery mode, code length, TTL |
+| GET | `/api/auth/config` | optional delivery modes and security questions |
+| POST | `/api/auth/register` | `{"email","password"}` → create a password account |
+| POST | `/api/auth/password-login` | `{"email","password"}` → `{token, user}` |
+| POST | `/api/auth/password` | set or change a password (authenticated) |
 | POST | `/api/auth/request-code` | `{"email"}` → sends a one-time code |
 | POST | `/api/auth/verify` | `{"email","code"}` → `{token, user}` |
 | GET | `/api/auth/me` | current account + active sessions |
