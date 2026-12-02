@@ -2,14 +2,14 @@
 
 const Assistant = (() => {
   const $ = (s, r = document) => r.querySelector(s);
-  const state = { open: false, ready: false, busy: false, history: [], scanId: null,
+  const state = { open: false, ready: false, busy: false, history: [],
                   info: null, wired: false };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  /** Minimal, safe markdown: bold, code, and line breaks. Everything is
-   *  escaped first - model output is never injected as HTML. */
+  /** Minimal, safe markdown: bold, code, and line breaks. FAQ text is escaped
+   *  before it is rendered as HTML. */
   function fmt(text) {
     return esc(text)
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
@@ -25,15 +25,16 @@ const Assistant = (() => {
     const el = document.createElement('div');
     el.id = 'assistant';
     el.innerHTML = `
-      <button id="ai-fab" title="Ask PhantomGuard">
-        <span class="fab-core">AI</span>
+      <button id="ai-fab" type="button" title="Ask about the PhantomGuard website"
+              aria-label="Open website Q and A">
+        <span class="fab-core">Q&amp;A</span>
       </button>
       <section id="ai-panel" hidden>
         <header class="ai-head">
           <div class="ai-id">
             <span class="ai-avatar">✦</span>
-            <div><strong>PhantomGuard Assistant</strong>
-              <small id="ai-model">checking…</small></div>
+            <div><strong>Website Q&amp;A</strong>
+              <small id="ai-model">checking the local guide…</small></div>
           </div>
           <div class="ai-actions">
             <button class="icon-btn" id="ai-clear" title="Clear conversation">⟲</button>
@@ -43,11 +44,10 @@ const Assistant = (() => {
         <div class="ai-body" id="ai-body"></div>
         <div class="ai-suggest" id="ai-suggest"></div>
         <form class="ai-input" id="ai-form">
-          <textarea id="ai-text" rows="1" placeholder="Ask anything, or paste a message to check…"></textarea>
+          <textarea id="ai-text" rows="1" placeholder="Ask how to use PhantomGuard…"></textarea>
           <button type="submit" id="ai-send" title="Send">Send</button>
         </form>
-        <div class="ai-foot">Runs on your own API key. PhantomGuard's detectors produce
-          every score - the assistant only explains them.</div>
+        <div class="ai-foot">Answers questions about this website. To check a message or file, open Scan.</div>
       </section>`;
     document.body.appendChild(el);
     wire();
@@ -62,11 +62,6 @@ const Assistant = (() => {
     $('#ai-close').addEventListener('click', () => toggle(false));
     $('#ai-clear').addEventListener('click', reset);
     $('#ai-form').addEventListener('submit', (e) => { e.preventDefault(); send(); });
-    $('#ai-body').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-open-scan]');
-      if (b) { toggle(false); App.openScan(b.dataset.openScan); }
-    });
-
     const ta = $('#ai-text');
     ta.addEventListener('input', () => {
       ta.style.height = 'auto';
@@ -86,12 +81,21 @@ const Assistant = (() => {
       state.info = await API.assistantStatus();
       state.ready = state.info.ready;
       $('#ai-model').textContent = state.ready
-        ? `${state.info.label || state.info.provider} · automatic model`
-        : 'no API key connected';
+        ? `${state.info.label} · ${state.info.faq_count} local questions`
+        : 'local guide unavailable';
       $('#ai-fab').classList.toggle('dim', !state.ready);
       renderSuggestions();
       if (!state.history.length) greet();
-    } catch (_) { /* signed out */ }
+      const count = state.info.faq_count || 416;
+      const foot = $('.ai-foot');
+        if (foot) foot.textContent =
+          `Website Q&A · ${count} question variations · no provider key needed. Use Scan to analyse content.`;
+    } catch (error) {
+      state.ready = false;
+      $('#ai-model').textContent = 'local guide unavailable';
+      if (!state.history.length) greet();
+      App.toast('Guide unavailable', error.message || 'Check the PhantomGuard server connection.', 'err');
+    }
   }
 
   function renderSuggestions() {
@@ -108,25 +112,14 @@ const Assistant = (() => {
     const body = $('#ai-body');
     body.innerHTML = state.ready
       ? bubble('assistant',
-          "Hi - I'm here to explain what PhantomGuard finds and tell you what to do "
-          + "about it.\n\nPaste a suspicious message and I'll run it through the "
-          + "detectors and walk you through the result, or ask me about anything "
-          + "on screen.")
-      : `<div class="ai-setup">
-           <div class="ai-setup-ico" aria-hidden="true">KEY</div>
-           <strong>Connect an AI provider</strong>
-           <p>The assistant can use an API key from OpenAI, Anthropic, Gemini, Groq,
-              or OpenRouter, or a local Ollama model. You can connect multiple
-              providers; PhantomGuard retries the remaining providers if one fails.
-              Stored keys are encrypted on this device.</p>
-           <button class="btn primary small" id="ai-goto-keys">Add an API key</button>
-         </div>`;
-    const go = $('#ai-goto-keys');
-    if (go) go.addEventListener('click', () => {
-      toggle(false);
-      App.go('settings');
-      setTimeout(() => $('#keys-card')?.scrollIntoView({ behavior: 'instant' }), 260);
-    });
+          "Hi! I can explain how to use PhantomGuard.\n\nAsk me about scanning, "
+          + "monitoring, history, learning, your profile, or privacy settings. "
+          + "I answer questions about this website only. To check a suspicious message "
+          + "or file, open the Scan section.")
+      : bubble('assistant',
+          "The website Q&A guide is unavailable right now. Check your connection to "
+          + "the PhantomGuard server and try again. You can still use the Scan pages "
+          + "when the server is available.");
   }
 
   function bubble(role, text, cls = '') {
@@ -135,23 +128,13 @@ const Assistant = (() => {
     }<div class="ai-text">${fmt(text)}</div></div>`;
   }
 
-  function scanCard(ev) {
-    const lvl = ev.level || 'low';
-    return `<div class="ai-scan ${esc(lvl)}">
-      <div class="ai-scan-score">${Math.round(ev.seps ?? 0)}</div>
-      <div><strong>${esc(ev.label || '')}</strong>
-        <small>I ran that through the detectors - SEPS ${Math.round(ev.seps ?? 0)}/100</small></div>
-      ${ev.scan_id ? `<button class="linkish" data-open-scan="${esc(ev.scan_id)}">full report</button>` : ''}
-    </div>`;
-  }
-
   /* ------------------------------------------------------------------ */
   async function send() {
     const ta = $('#ai-text');
     const message = ta.value.trim();
     if (!message || state.busy) return;
-    if (!state.ready) return App.toast('No provider connected',
-      'Add an API key in Settings → AI Assistant', 'err');
+    if (!state.ready) return App.toast('Guide unavailable',
+      'Check that the PhantomGuard server is running.', 'err');
 
     state.busy = true;
     ta.value = '';
@@ -174,13 +157,9 @@ const Assistant = (() => {
 
     try {
       await API.assistantChat(
-        { message, history: state.history, scan_id: state.scanId },
+        { message },
         (ev) => {
-          if (ev.type === 'scan') {
-            // before the whole message, not inside its flex row
-            target.closest('.ai-msg').insertAdjacentHTML('beforebegin', scanCard(ev));
-            if (App.refreshAfterScan) App.refreshAfterScan();
-          } else if (ev.type === 'delta') {
+          if (ev.type === 'delta') {
             acc += ev.text;
             target.innerHTML = fmt(acc);
             scrollDown();
@@ -223,15 +202,20 @@ const Assistant = (() => {
     if (state.open) { refresh(); setTimeout(() => $('#ai-text').focus(), 120); }
   }
 
-  /** Tell the assistant which scan the user is looking at. */
-  function setScan(id) { state.scanId = id || null; }
-
   function ask(text) {
     mount();
-    toggle(true);
-    $('#ai-text').value = text;
-    setTimeout(send, 250);
+    state.open = true;
+    $('#ai-panel').hidden = false;
+    $('#ai-fab').classList.add('active');
+    document.body.classList.add('ai-open');
+    const input = $('#ai-text');
+    input.value = text;
+    const ready = state.ready ? Promise.resolve() : refresh();
+    ready.then(() => {
+      if (state.ready && input.value === text) send();
+    });
+    setTimeout(() => input.focus(), 120);
   }
 
-  return { mount, refresh, toggle, setScan, ask, reset };
+  return { mount, refresh, toggle, ask, reset };
 })();

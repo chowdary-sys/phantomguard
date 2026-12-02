@@ -21,7 +21,7 @@ const API = (() => {
 
   async function req(path, opts = {}) {
     const res = await fetch(BASE + path, { ...opts, headers: headers(opts.headers) });
-    if (res.status === 401) {
+    if (res.status === 401 && token) {
       setToken(null);
       onUnauthorized.forEach((fn) => { try { fn(); } catch (_) {} });
       throw new Error('Your session has expired - please sign in again.');
@@ -56,6 +56,10 @@ const API = (() => {
       json('/api/auth/request-code', { destination, channel }),
     verifyCode: (destination, code, channel = 'email') =>
       json('/api/auth/verify', { destination, code, channel }),
+    securityLogin: (destination, question_id, answer) =>
+      json('/api/auth/security-login', { destination, question_id, answer }),
+    setSecurityQuestion: (question_id, answer) =>
+      json('/api/auth/security-question', { question_id, answer }),
     linkIdentifier: (destination, channel, code) =>
       json('/api/auth/link', { destination, channel, code }),
     me: () => req('/api/auth/me'),

@@ -7,9 +7,9 @@ from your own confirmed verdicts.
 
 Users sign in by default with a **mobile number + SMS one-time code** (email remains
 available as an alternate), grant **explicit, itemised permission**
-before anything is monitored, get their **own private area** to check messages, recordings
-and clips, and can connect **their own AI provider key** to turn on an assistant that
-explains every verdict.
+before anything is monitored, and get their **own private area** to check messages,
+recordings and clips. A built-in local guide answers questions about the website without
+requiring an AI provider key.
 
 Everything runs locally. No message, recording or verdict ever leaves the machine.
 
@@ -100,7 +100,20 @@ identifier first, so nobody can claim a number they do not control.
 
 Existing databases are migrated in place on first start. The `users` table is rebuilt
 to allow a phone-only account, every account is carried across unchanged, and the step
-is skipped on later starts.
+is skipped on later starts. Security-question fields are added to existing accounts
+without changing their current sign-in method.
+
+### Optional security-question sign-in
+
+After signing in with an OTP, open **Profile → Security-question sign-in** and save a
+question and answer. Later, use the same account identifier, question, and answer on the
+sign-in screen to start a session without receiving a code. OTP sign-in remains available
+if the answer is forgotten, and is required before an account can enroll for the first time.
+
+Security questions are weaker than OTP. Use a unique invented answer or private phrase,
+not a fact someone could find online. Answers are normalized, salted, and stored as a
+600,000-round PBKDF2-HMAC-SHA256 hash; failed attempts are rate-limited per account/IP.
+The answer itself is never returned to the browser or written to logs.
 
 To send real email, copy `.env.example` to `.env` and fill in four values. The file is
 read at startup and is gitignored, so credentials stay on the machine and survive closing
@@ -130,6 +143,8 @@ Add `PG_SMTP_HOST`, `PG_SMTP_PORT`, `PG_SMTP_USER`, `PG_SMTP_PASS`, and optional
 redeploy it. Keep credentials out of Vercel frontend settings and source control.
 Afterward, the sign-in page should report that email delivery is enabled. Check the
 backend service logs for the SMTP response if sending still fails.
+Failed or unconfigured email delivery never prints the OTP unless
+`PG_DEV_SHOW_CODE=1` is explicitly enabled for local development; Render never echoes it.
 
 ### Codes by text message
 
@@ -198,6 +213,9 @@ accept. This is enforced in the API, not just the UI: `POST /api/monitor/config`
 **403** if you try to enable a watcher the account did not grant.
 
 Permission can be revoked at any time from Settings, which stops every watcher immediately.
+Signed-in users can also manage per-guard permissions in **Scan → Monitoring permissions**.
+Saving starts only the selected guards; Inbox Guard starts only after its IMAP host, username,
+and app password are configured in Settings.
 
 ### Your own private area
 
@@ -210,51 +228,52 @@ Isolation is enforced in the database, not the interface. Every scan is written 
 events the same way. Requesting another account's scan returns **404**, and device-wide
 stats return **403** to anyone but the device owner (the first account created).
 
+Profile lets a signed-in user verify and link a second email or phone sign-in method,
+review active sessions, and sign out everywhere. The explicit **Turn on / Turn off**
+controls are on Live Monitoring; switches remain available in Profile and Settings. All
+controls start or stop the configured, permitted watchers. Live Monitoring shows per-guard
+status and timestamped activity; Learning includes recent scan history, with the full
+combined timeline in History.
+
+### Sidebar sections
+
+The sidebar groups the existing scan, monitor, history, learning, and account features
+without replacing the dashboard shell:
+
+- **AI Detection** routes to message, image, voice, video, document, and URL scanning.
+  URL checks use the text/link-forensics endpoint and do not visit the submitted address.
+  Document scanning accepts readable TXT, EML, MD, CSV, and HTML files; the first
+  50,000 characters are analysed. PDF and Office-document extraction is not provided.
+- **Security Monitoring** reuses the permission-gated live monitor and shows watcher
+  status, recorded threats, and activity.
+- **Intelligence** contains account-backed analytics, scan history, saved-scan reports,
+  and general security guidance. The guidance page is not a real-time threat feed.
+- **Resources** links to the existing tutorials and quiz in the learning area.
+- **Account** links to profile/device sessions, privacy settings, and help.
+
+History and live-monitoring history show only the last 3 days. Older scan records remain
+local for confirmed-feedback training but are not returned to the history views. History
+keeps its current entries while refreshing, debounces live-event refreshes, and supports
+text search, type/risk/source filters, and incremental display of matching rows.
+Threat reports are built from a saved account scan and can be printed or saved as PDF from
+the browser's print dialog. No simulated statistics or scan results are used.
+
 ---
 
-## The assistant, on your own API key
+## Local website Q&A guide
 
-PhantomGuard ships **no** AI key and proxies **no** requests. In
-**Settings → AI Assistant** the user connects a provider they already have:
+The in-app assistant is a **local, retrieval-based help guide** for PhantomGuard's
+account, scanning, SEPS, monitoring, History, Learning, and Settings features. Its
+FAQ corpus contains **416 question phrasings** built from 52 website topics, with eight
+variations per topic. It returns a prepared, topic-specific answer or a fixed response
+when the question is outside PhantomGuard.
 
-| Provider | Key needed | Where to get one |
-|---|---|---|
-| OpenAI | yes | platform.openai.com/api-keys |
-| Anthropic (Claude) | yes | console.anthropic.com |
-| Google Gemini | yes | aistudio.google.com/apikey |
-| Groq | yes | console.groq.com/keys |
-| OpenRouter | yes | openrouter.ai/keys |
-| **Ollama (local)** | **no** | runs on the machine — nothing leaves it at all |
+This is a question-and-answer corpus, **not model fine-tuning**. The guide does not
+analyze pasted messages, produce scan scores, use conversation history, or send questions
+to an external provider. Use the main protection page to run the real detectors.
 
-How the key is handled:
-
-- **Verified before it is stored.** A bad key fails at the "Verify & save" step and is
-  never written to disk.
-- **Encrypted at rest** with Fernet (AES-128-CBC + HMAC-SHA256). The key file lives at
-  `storage/.pg_secret` with `0600` permissions. Without `cryptography` installed the
-  vault *refuses* to store a key rather than writing it in plaintext.
-- **Never sent back to the browser.** Only the provider, the model and a four-character
-  hint (`…a91f`) are readable. Decryption happens only at the moment of a request.
-- **Scoped to the account.** Another signed-in user cannot list, test or delete it.
-
-The same vault now protects the IMAP password, which previously sat in plaintext in the
-settings row.
-
-### Grounded, not improvised
-
-Function-calling protocols differ across every provider a user might bring, and a security
-assistant that hallucinates a verdict is worse than none. So PhantomGuard does not ask the
-model to call a scanner — it **runs the real detectors first** and hands the model the
-actual result:
-
-- a pasted message long enough to be an attack is scanned by the real engines, and the
-  verdict, SEPS and named indicators go into the context
-- the scan currently open on screen goes in as the subject of the conversation
-- the user's own recent scans and statistics go in as facts
-
-The system prompt forbids inventing or contradicting a score. The number on screen always
-comes from the detector; the model only explains it. This works identically on every
-provider — including a local Ollama model with no key at all.
+The floating **Q&A** button opens the website guide. Provider-key entry is not exposed in
+the user Settings page; the website guide does not need a provider key.
 
 ---
 
@@ -450,8 +469,8 @@ phantomguard/
 │  ├─ app.py                   FastAPI application (auth, consent, scanning)
 │  ├─ auth/
 │  │  ├─ service.py            accounts, one-time codes, sessions, consent
-│  │  ├─ mailer.py             SMTP delivery, dev-console fallback
-│  │  └─ sms.py                SMS delivery, dev-console fallback
+│  │  ├─ mailer.py             SMTP OTP delivery, local-only dev echo
+│  │  └─ sms.py                SMS delivery, local-only dev echo
 │  ├─ assistant/
 │  │  ├─ vault.py              encrypted API keys and IMAP password
 │  │  ├─ providers.py          OpenAI / Anthropic / Gemini / Groq / OpenRouter / Ollama
@@ -501,15 +520,15 @@ require `Authorization: Bearer <token>`.
 | POST | `/api/keys` | verify a key, then store it encrypted |
 | POST | `/api/keys/test` | test a typed or stored key |
 | PATCH/DELETE | `/api/keys/{id}` | change the model / remove the key |
-| GET | `/api/assistant/status` | whether a provider is connected |
-| POST | `/api/assistant/chat` | SSE stream: `scan`, `delta`, `error`, `done` |
+| GET | `/api/assistant/status` | local guide availability and FAQ suggestions |
+| POST | `/api/assistant/chat` | local FAQ answer as SSE `delta` events, followed by `done` |
 | POST | `/api/consent` | grant permission and start the granted watchers |
 | DELETE | `/api/consent` | revoke and stop everything |
 | POST | `/api/scan/text` | `{"text": "..."}` → full text analysis |
 | POST | `/api/scan/voice` | multipart `file`, `transcribe` |
 | POST | `/api/scan/video` | multipart `file` |
 | POST | `/api/scan/multi` | `text` + `audio` + `video` → full SEPS |
-| GET | `/api/history` | past scans (`limit`, `level`, `source`) |
+| GET | `/api/history` | scans from the last 3 days (`limit`, `level`, `source`) |
 | GET | `/api/scan/{id}` | one scan in full |
 | POST | `/api/feedback` | `{"scan_id","verdict":"scam"\|"safe"}` |
 | GET | `/api/stats` | scan counts, daily series, top indicators, feedback agreement |
@@ -528,10 +547,13 @@ Interactive docs at `http://127.0.0.1:8000/docs` while the server runs.
 
 ```bash
 python tests/test_system.py
+python -m unittest discover -s tests -p "test_website_faq.py"
 ```
 
-**78 checks, all passing** — detection, fusion, learning, the agent, authentication,
-per-account isolation, key encryption and assistant grounding. It verifies the separation actually holds:
+The system checks cover detection, fusion, learning, the agent, authentication,
+per-account isolation, and key encryption. The separate FAQ test verifies corpus size,
+local retrieval, scope refusal, and the assistant SSE endpoint. The end-to-end checks
+verify that the detectors separate:
 
 | Input | Expected | Score |
 |---|---|---|
@@ -570,12 +592,9 @@ Measured against real media through the running server:
 
 - Every scan runs **in-process on this device**. There is no telemetry and no upload.
 - Accounts are local to this machine. Email is used only to deliver a sign-in code.
-- The assistant is the one feature that talks to a third party, and only to the provider
-  whose key the user entered. It is entirely optional; detection never uses it. Choose
-  Ollama and nothing leaves the machine at all.
-- What the assistant sends to that provider is your message plus the PhantomGuard analysis
-  of it. Do not paste passwords or OTPs into the chat — the assistant is told to refuse
-  them, but the safe habit is not to send them.
+- The website Q&A guide uses a built-in local FAQ. It does not send questions or scan
+  content to a third-party AI provider and does not require an API key.
+- Provider-key entry is not exposed in the user Settings page.
 - Watchers are permission-gated per account and enforced server-side.
 - Everything the system knows lives in one SQLite file: `storage/phantomguard.db`.
   Delete it and the system forgets everything.

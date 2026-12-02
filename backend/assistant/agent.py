@@ -209,10 +209,6 @@ def chat(user: dict, message: str, history: list[dict],
             spec = providers.resolve(pid)
             key = (row.get("_environment_key") or
                    (vault.reveal(row) if spec["needs_key"] else ""))
-            inferred = providers.inferred_provider(key)
-            if inferred:
-                pid = inferred
-                spec = providers.resolve(pid)
         except Exception as exc:
             failures.append(f"{pid}: {exc}")
             vault.touch(row["id"], str(exc))

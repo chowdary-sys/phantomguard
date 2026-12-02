@@ -1,5 +1,6 @@
 """
-PhantomGuard - passwordless authentication (email + one-time code).
+PhantomGuard - passwordless authentication (email/SMS OTP and optional
+security-question sign-in).
 
 Design notes, because auth is the part that is easy to get subtly wrong:
 
@@ -11,6 +12,7 @@ Design notes, because auth is the part that is easy to get subtly wrong:
   * Requests are rate-limited per email and per IP, so the endpoint cannot be
     used to spam someone's inbox or to brute-force codes.
   * Verification compares with hmac.compare_digest, which is constant-time.
+  * Optional security answers are salted PBKDF2 hashes and are rate-limited.
   * Sessions are opaque 256-bit random tokens; only their hash is stored, so the
     database never holds anything that can be replayed as a session.
 
@@ -25,6 +27,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 import uuid
 from typing import Any
 
@@ -36,6 +39,23 @@ MAX_ATTEMPTS = 5
 RESEND_COOLDOWN = 45          # seconds between codes for one address
 MAX_PER_HOUR_EMAIL = 6
 MAX_PER_HOUR_IP = 20
+SECURITY_LOGIN_MAX_ATTEMPTS = 5
+SECURITY_LOGIN_MAX_IP_ATTEMPTS = 25
+SECURITY_LOGIN_WINDOW = 15 * 60
+SECURITY_ANSWER_MIN_LENGTH = 8
+SECURITY_ANSWER_MAX_LENGTH = 256
+SECURITY_ANSWER_KDF_ITERATIONS = 600_000
+SECURITY_LOGIN_ERROR = (
+    "Sign-in details could not be verified. Use OTP sign-in if this method "
+    "has not been set up, or wait before trying again."
+)
+SECURITY_QUESTIONS = {
+    "first_school": "What was the name of your first school?",
+    "first_pet": "What was the name of your first pet?",
+    "birth_city": "What city were you born in?",
+    "childhood_nickname": "What was your childhood nickname?",
+    "private_phrase": "What private phrase did you choose for PhantomGuard?",
+}
 
 
 def dev_code_echo_enabled(env: dict[str, str] | None = None) -> bool:
@@ -60,6 +80,9 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at REAL,
     is_owner      INTEGER DEFAULT 0,
     consent       TEXT,
+    security_question_id TEXT,
+    security_answer_salt TEXT,
+    security_answer_hash TEXT,
     CHECK (email IS NOT NULL OR phone IS NOT NULL)
 );
 -- email and phone are already indexed by their UNIQUE constraints.
@@ -90,6 +113,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_user  ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS security_login_attempts (
+    bucket_key   TEXT PRIMARY KEY,
+    attempts     INTEGER NOT NULL,
+    window_start REAL NOT NULL,
+    locked_until REAL NOT NULL DEFAULT 0
+);
 """
 
 _ready = False
@@ -133,6 +163,9 @@ def _migrate(c: sqlite3.Connection) -> None:
                         last_login_at REAL,
                         is_owner      INTEGER DEFAULT 0,
                         consent       TEXT,
+                        security_question_id TEXT,
+                        security_answer_salt TEXT,
+                        security_answer_hash TEXT,
                         CHECK (email IS NOT NULL OR phone IS NOT NULL)
                     )""")
                 c.execute("""
@@ -151,6 +184,12 @@ def _migrate(c: sqlite3.Connection) -> None:
                 raise
             finally:
                 c.execute("PRAGMA foreign_keys=ON")
+
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        for column in ("security_question_id", "security_answer_salt",
+                       "security_answer_hash"):
+            if column not in cols:
+                c.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
 
     if "otp_codes" in tables:
         cols = {r["name"] for r in c.execute("PRAGMA table_info(otp_codes)")}
@@ -329,6 +368,156 @@ def set_display_name(user_id: str, name: str) -> None:
     conn().execute("UPDATE users SET display_name=? WHERE id=?",
                    ((name or "").strip()[:80], user_id))
     conn().commit()
+
+
+def _normalise_security_answer(answer: str) -> str:
+    folded = unicodedata.normalize("NFKC", answer)
+    return " ".join(folded.split()).casefold()
+
+
+def _security_answer_hash(answer: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256", answer.encode("utf-8"), bytes.fromhex(salt),
+        SECURITY_ANSWER_KDF_ITERATIONS,
+    ).hex()
+
+
+def set_security_question(user_id: str, question_id: str, answer: str) -> dict:
+    if not isinstance(question_id, str) or not isinstance(answer, str):
+        raise AuthError("Enter a security question and answer.")
+    question_id = (question_id or "").strip()
+    if len(answer) > SECURITY_ANSWER_MAX_LENGTH:
+        raise AuthError(
+            f"Use a security answer between {SECURITY_ANSWER_MIN_LENGTH} and "
+            f"{SECURITY_ANSWER_MAX_LENGTH} characters."
+        )
+    normalised = _normalise_security_answer(answer or "")
+    if question_id not in SECURITY_QUESTIONS:
+        raise AuthError("Choose a supported security question.")
+    if not SECURITY_ANSWER_MIN_LENGTH <= len(normalised) <= SECURITY_ANSWER_MAX_LENGTH:
+        raise AuthError(
+            f"Use a security answer between {SECURITY_ANSWER_MIN_LENGTH} and "
+            f"{SECURITY_ANSWER_MAX_LENGTH} characters."
+        )
+    salt = secrets.token_hex(16)
+    answer_hash = _security_answer_hash(normalised, salt)
+    c = conn()
+    changed = c.execute(
+        "UPDATE users SET security_question_id=?, security_answer_salt=?, "
+        "security_answer_hash=? WHERE id=?",
+        (question_id, salt, answer_hash, user_id),
+    ).rowcount
+    if not changed:
+        raise AuthError("Account not found.", status=404)
+    c.commit()
+    store.record_event("auth", "Security-question sign-in was updated",
+                       severity="info", data={"user_id": user_id})
+    return get_user(user_id) or {}
+
+
+def _security_attempt_key(kind: str, value: str) -> str:
+    digest = hashlib.sha256(
+        f"phantomguard-security-login:{kind}:{value}".encode("utf-8")
+    ).hexdigest()
+    return f"{kind}:{digest}"
+
+
+def _check_security_attempt_limit(c: sqlite3.Connection, keys: list[str],
+                                  now: float) -> None:
+    c.execute(
+        "DELETE FROM security_login_attempts WHERE window_start < ?",
+        (now - SECURITY_LOGIN_WINDOW,),
+    )
+    for key in keys:
+        row = c.execute(
+            "SELECT attempts, window_start, locked_until "
+            "FROM security_login_attempts WHERE bucket_key=?", (key,)
+        ).fetchone()
+        if not row:
+            continue
+        if row["locked_until"] > now:
+            wait = max(1, int(row["locked_until"] - now))
+            raise AuthError("Too many sign-in attempts. Try again later.",
+                            status=429, retry_after=wait)
+        if now - row["window_start"] >= SECURITY_LOGIN_WINDOW:
+            c.execute("DELETE FROM security_login_attempts WHERE bucket_key=?",
+                      (key,))
+
+
+def _record_security_failure(c: sqlite3.Connection, keys: list[str],
+                             now: float) -> None:
+    for key in keys:
+        row = c.execute(
+            "SELECT attempts, window_start FROM security_login_attempts "
+            "WHERE bucket_key=?", (key,)
+        ).fetchone()
+        if row and now - row["window_start"] < SECURITY_LOGIN_WINDOW:
+            attempts = row["attempts"] + 1
+            window_start = row["window_start"]
+        else:
+            attempts = 1
+            window_start = now
+        limit = (SECURITY_LOGIN_MAX_IP_ATTEMPTS if key.startswith("ip:")
+                 else SECURITY_LOGIN_MAX_ATTEMPTS)
+        locked_until = now + SECURITY_LOGIN_WINDOW if attempts >= limit else 0
+        c.execute(
+            "INSERT OR REPLACE INTO security_login_attempts "
+            "(bucket_key, attempts, window_start, locked_until) VALUES (?,?,?,?)",
+            (key, attempts, window_start, locked_until),
+        )
+
+
+def verify_security_answer(destination: str, channel: str | None,
+                           question_id: str, answer: str, ip: str | None = None,
+                           user_agent: str | None = None) -> dict:
+    destination, channel = normalise_destination(destination, channel)
+    question_id = question_id.strip() if isinstance(question_id, str) else ""
+    answer = answer if isinstance(answer, str) else ""
+    answer_length_valid = len(answer) <= SECURITY_ANSWER_MAX_LENGTH
+    normalised = _normalise_security_answer(answer[:SECURITY_ANSWER_MAX_LENGTH])
+    now = time.time()
+    ip_value = ip or "unknown"
+    destination_key = _security_attempt_key(
+        "destination_ip", destination + "\0" + ip_value
+    )
+    ip_key = _security_attempt_key("ip", ip_value)
+    keys = [destination_key, ip_key]
+    c = conn()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        _check_security_attempt_limit(c, keys, now)
+        user = get_user_by_destination(destination, channel)
+        salt = (user or {}).get("security_answer_salt") or ("00" * 16)
+        stored_hash = (user or {}).get("security_answer_hash") or ("0" * 64)
+        candidate_hash = _security_answer_hash(normalised, salt)
+        answer_matches = hmac.compare_digest(candidate_hash, stored_hash)
+        question_matches = bool(
+            user and user.get("security_question_id") == question_id
+        )
+        if not (user and user.get("security_answer_hash") and question_matches
+                and answer_matches and answer_length_valid
+                and SECURITY_ANSWER_MIN_LENGTH <= len(normalised)
+                <= SECURITY_ANSWER_MAX_LENGTH):
+            _record_security_failure(c, keys, now)
+            c.commit()
+            raise AuthError(SECURITY_LOGIN_ERROR, status=401)
+
+        c.execute("DELETE FROM security_login_attempts WHERE bucket_key=?",
+                  (destination_key,))
+        c.execute("UPDATE users SET last_login_at=? WHERE id=?",
+                  (now, user["id"]))
+        c.commit()
+    except Exception:
+        if c.in_transaction:
+            c.rollback()
+        raise
+    session = create_session(user["id"], user_agent)
+    store.record_event(
+        "auth", f"{mask_destination(destination, channel)} signed in by "
+                "security question",
+        severity="info", data={"user_id": user["id"], "channel": channel})
+    return {**session, "channel": "security_question",
+            "user": public_user(get_user(user["id"]) or user)}
 
 
 def list_users() -> list[dict]:
@@ -557,6 +746,8 @@ def cleanup() -> None:
     now = time.time()
     c.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
     c.execute("DELETE FROM otp_codes WHERE expires_at < ?", (now - 86400,))
+    c.execute("DELETE FROM security_login_attempts WHERE window_start < ?",
+              (now - SECURITY_LOGIN_WINDOW,))
     c.commit()
 
 
@@ -573,4 +764,6 @@ def public_user(user: dict) -> dict[str, Any]:
         "last_login_at": user.get("last_login_at"),
         "is_owner": bool(user.get("is_owner")),
         "consent": user.get("consent"),
+        "security_question_id": user.get("security_question_id"),
+        "has_security_question": bool(user.get("security_answer_hash")),
     }

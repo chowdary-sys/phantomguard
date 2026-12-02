@@ -16,7 +16,6 @@ import json
 import os
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from typing import Any, Iterator
 
@@ -115,6 +114,10 @@ def environment_keys() -> dict[str, str]:
 class ProviderError(Exception):
     """Carries a message that is safe to show the user."""
 
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 def describe() -> list[dict]:
     return [
@@ -133,27 +136,34 @@ def resolve(provider: str) -> dict:
     return p
 
 
+def clean_api_key(key: str) -> str:
+    """Normalize common copy/paste formats without accepting header injection."""
+    value = str(key or "").strip()
+    if value[:7].lower() == "bearer ":
+        value = value[7:].strip()
+    if not value:
+        raise ProviderError("Enter an API key.")
+    if len(value) > 4096 or any(char.isspace() or ord(char) < 32 for char in value):
+        raise ProviderError("The API key contains unsupported whitespace.")
+    return value
+
+
 def validate_key_format(provider: str, key: str) -> None:
-    value = (key or "").strip()
-    if provider == "openai" and not (
-        value.startswith("sk-proj-") or value.startswith("sk-")
-    ):
-        raise ProviderError("This key does not look like an OpenAI API key.")
-    if provider == "anthropic" and not value.startswith("sk-ant-"):
-        raise ProviderError("This key does not look like an Anthropic API key.")
-    if provider == "groq" and not value.startswith("gsk_"):
-        raise ProviderError("This key does not look like a Groq API key.")
-    if provider == "openrouter" and not value.startswith("sk-or-"):
-        raise ProviderError("This key does not look like an OpenRouter API key.")
-    if provider == "gemini" and not (
-        value.startswith("AIza") or value.startswith("AQ.")
-    ):
-        raise ProviderError("This key does not look like a Google Gemini API key.")
+    resolve(provider)
+    value = clean_api_key(key)
+    inferred = inferred_provider(value)
+    if inferred and inferred != provider:
+        expected = resolve(provider)["label"]
+        actual = resolve(inferred)["label"]
+        raise ProviderError(
+            f"The key format looks like {actual}, but {expected} is selected. "
+            "Choose the provider that issued this key."
+        )
 
 
 def detect_provider(key: str) -> list[str]:
     """Return likely providers for a key, strongest match first.
-    Unknown key formats are tried across every hosted provider."""
+    Unknown formats require an explicit provider selection."""
     value = (key or "").strip()
     if value.startswith("sk-ant-"):
         return ["anthropic"]
@@ -167,7 +177,7 @@ def detect_provider(key: str) -> list[str]:
         if value.startswith("sk-proj-"):
             return ["openai"]
         return ["openai"]
-    return ["gemini", "openrouter", "openai", "groq"]
+    return []
 
 
 def inferred_provider(key: str) -> str | None:
@@ -201,7 +211,7 @@ def _post(url: str, payload: dict, headers: dict, stream: bool = False):
                 exc.close()
                 time.sleep(1 + attempt)
                 continue
-            raise ProviderError(_explain_http(exc)) from exc
+            raise ProviderError(_explain_http(exc), exc.code) from exc
         except urllib.error.URLError as exc:
             raise ProviderError(
                 f"Could not reach the provider: {getattr(exc, 'reason', exc)}. "
@@ -359,61 +369,105 @@ def stream_chat(provider: str, key: str, model: str | None, system: str,
 
 
 def resolve_chat_model(provider: str, key: str, requested: str | None = None) -> str:
-    """Choose an available model, avoiding known-bad or unavailable names.
-    Provider-specific exact models can still be used by stored settings."""
+    """Pick a model this key can actually use when verifying a new connection."""
     p = resolve(provider)
-    if requested and (
-        provider != "gemini"
-        or requested not in ("gemini-2.0-flash", "gemini-2.0-flash-001")
-    ):
+    if requested:
         return requested
-    if provider == "openai" and key:
-        try:
-            req = urllib.request.Request(
-                f"{p['base']}/models",
-                headers={"Authorization": "Bearer " + key},
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=30) as response:
-                data = json.loads(response.read().decode("utf-8", "replace"))
-            ids = {item.get("id") for item in data.get("data", [])}
-            preferred = ("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o",
-                         "gpt-4.1", "gpt-5.4-mini", "gpt-5.1")
-            for model in preferred:
-                if model in ids:
-                    return model
-        except Exception:
-            pass
-    if provider == "gemini" and key:
-        try:
-            req = urllib.request.Request(
-                f"{p['base']}/models?key={urllib.parse.quote(key, safe='')}",
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=30) as response:
-                data = json.loads(response.read().decode("utf-8", "replace"))
-            names = {
-                str(item.get("name", "")).removeprefix("models/")
-                for item in data.get("models", [])
-                if "generateContent" in item.get("supportedGenerationMethods", [])
-            }
-            preferred = (
-                "gemini-3.8-flash", "gemini-3-flash", "gemini-2.5-flash",
-                "gemini-2.5-flash-lite", "gemini-2.5-pro",
-            )
-            for model in preferred:
-                if model in names:
-                    return model
-            discovered = sorted(
-                (name for name in names
-                 if name.startswith("gemini") and "flash" in name),
-                key=lambda name: (not name.startswith("gemini-3"), name),
-            )
-            if discovered:
-                return discovered[0]
-        except Exception:
-            pass
+    available = discover_models(provider, key)
+    if available:
+        return _preferred_model(provider, available)
     return p["default_model"]
+
+
+def _get_json(url: str, headers: dict[str, str]) -> dict:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            data = json.loads(response.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        raise ProviderError(_explain_http(exc), exc.code) from exc
+    except urllib.error.URLError as exc:
+        raise ProviderError(
+            f"Could not reach the provider: {getattr(exc, 'reason', exc)}."
+        ) from exc
+    if not isinstance(data, dict):
+        raise ProviderError("The provider returned an invalid model list.")
+    return data
+
+
+def discover_models(provider: str, key: str) -> list[str]:
+    """List model IDs visible to this key; never put secrets in request URLs."""
+    spec = resolve(provider)
+    if provider == "ollama":
+        return []
+    if provider == "gemini":
+        data = _get_json(f"{spec['base']}/models",
+                         {"x-goog-api-key": key})
+        return [
+            str(item.get("name", "")).removeprefix("models/")
+            for item in data.get("models", [])
+            if isinstance(item, dict)
+            and "generateContent" in item.get("supportedGenerationMethods", [])
+        ]
+    headers = (
+        {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        if provider == "anthropic"
+        else {"Authorization": "Bearer " + key}
+    )
+    data = _get_json(f"{spec['base']}/models", headers)
+    items = data.get("data", [])
+    if not isinstance(items, list):
+        return []
+    return [str(item.get("id", "")) for item in items
+            if isinstance(item, dict) and item.get("id")]
+
+
+def _preferred_model(provider: str, available: list[str]) -> str:
+    models = set(available)
+    spec = resolve(provider)
+    if provider == "openrouter":
+        free = sorted(model for model in models if model.endswith(":free"))
+        if free:
+            return free[0]
+    for candidate in spec["models"]:
+        if candidate in models:
+            return candidate
+
+    if provider == "anthropic":
+        haiku = sorted(model for model in models
+                       if model.startswith("claude-") and "haiku" in model)
+        if haiku:
+            return haiku[0]
+        claude = sorted(model for model in models if model.startswith("claude-"))
+        if claude:
+            return claude[0]
+    if provider == "gemini":
+        flash = sorted(model for model in models
+                       if model.startswith("gemini") and "flash" in model)
+        if flash:
+            return flash[0]
+    if provider == "groq":
+        chat_models = sorted(model for model in models
+                             if not any(term in model.lower()
+                                        for term in ("whisper", "guard", "embed")))
+        if chat_models:
+            return chat_models[0]
+    if provider == "openai":
+        chat_models = sorted(model for model in models if model.startswith("gpt-"))
+        if chat_models:
+            return chat_models[0]
+    return sorted(models)[0] if models else spec["default_model"]
+
+
+def is_invalid_key_error(result: dict[str, Any]) -> bool:
+    """Only treat explicit authentication failures as a reason not to save."""
+    if result.get("status_code") == 401:
+        return True
+    message = str(result.get("error") or "").lower()
+    return any(phrase in message for phrase in (
+        "invalid api key", "api key is invalid", "api key not valid",
+        "api_key_invalid", "rejected the api key", "key has been revoked",
+    ))
 
 
 def test_key(provider: str, key: str, model: str | None = None) -> dict:
@@ -421,11 +475,21 @@ def test_key(provider: str, key: str, model: str | None = None) -> dict:
     than in the middle of a conversation."""
     p = resolve(provider)
     try:
+        key = clean_api_key(key)
         validate_key_format(provider, key)
     except ProviderError as exc:
         return {"ok": False, "provider": provider, "model": model or p["default_model"],
                 "error": str(exc)}
-    model = resolve_chat_model(provider, key, model)
+    try:
+        available = discover_models(provider, key)
+        model = (model if model in available else _preferred_model(provider, available))
+    except ProviderError as exc:
+        if exc.status_code == 401:
+            return {"ok": False, "provider": provider,
+                    "model": model or p["default_model"], "error": str(exc),
+                    "status_code": exc.status_code}
+        model = model or p["default_model"]
+    model = model or resolve_chat_model(provider, key)
     out = []
     try:
         for piece in stream_chat(provider, key, model, "Reply with the single word: ok.",
@@ -434,9 +498,10 @@ def test_key(provider: str, key: str, model: str | None = None) -> dict:
             if sum(len(x) for x in out) > 40:
                 break
     except ProviderError as exc:
-        return {"ok": False, "provider": provider, "model": model, "error": str(exc)}
+        return {"ok": False, "provider": provider, "model": model,
+                "error": str(exc), "status_code": exc.status_code}
     except Exception as exc:
         return {"ok": False, "provider": provider, "model": model,
-                "error": f"Unexpected error: {exc}"}
+                "error": f"Unexpected provider error ({type(exc).__name__})."}
     return {"ok": True, "provider": provider, "model": model,
             "reply": "".join(out).strip()[:60] or "(empty reply)"}

@@ -252,7 +252,7 @@ def scam_alert(level: str, label: str, seps: float, source: str, title: str,
     if not should_alert(level):
         return
     notify(f"PhantomGuard — {label} detected",
-           f"{title}\nSEPS {seps:.0f}/100 · {source}")
+           f"SEPS {seps:g}/100 · {source}\n{title}")
     threading.Thread(target=_email_sync,
                      args=(level, label, seps, source, title, indicators or []),
                      daemon=True, name="pg-alert-email").start()

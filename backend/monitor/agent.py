@@ -89,7 +89,7 @@ class ProtectionAgent:
         self.config = load_config()
 
     # -- lifecycle --------------------------------------------------------
-    def start(self) -> dict:
+    def start(self, user_id: str | None = None) -> dict:
         with self._lock:
             self.config = load_config()
             self.started_at = self.started_at or time.time()
@@ -98,11 +98,25 @@ class ProtectionAgent:
             for key, cls in WATCHER_TYPES.items():
                 wcfg = dict(self.config.get(key, {}))
                 if key == "email":
-                    try:
-                        from assistant import vault
-                        wcfg["password"] = vault.any_imap_password() or ""
-                    except Exception:
-                        wcfg["password"] = ""
+                    from assistant import vault
+                    from auth import service as auth
+
+                    credential_user_id = user_id
+                    if credential_user_id is None:
+                        owner = auth.consent_owner()
+                        credential_user_id = owner["id"] if owner else None
+                    wcfg["password"] = (
+                        vault.imap_password(credential_user_id)
+                        if credential_user_id else None
+                    ) or ""
+                    if wcfg.get("enabled") and not wcfg["password"]:
+                        wcfg["enabled"] = False
+                        store.record_event(
+                            "watcher_error",
+                            "Inbox Guard needs an IMAP app password before it can start.",
+                            watcher=key,
+                            severity="warning",
+                        )
                 want = bool(wcfg.get("enabled"))
                 alive = key in self.watchers and self.watchers[key].is_alive()
                 if want and not alive:
@@ -159,7 +173,7 @@ class ProtectionAgent:
                 if key in (cfg or {}):
                     self.watchers[key].stop()
                     self.watchers.pop(key, None)
-        return self.start()
+        return self.start(user_id)
 
     # -- reporting --------------------------------------------------------
     def status(self) -> dict:

@@ -3,15 +3,128 @@
 const App = (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const MONITOR_HISTORY_KINDS = new Set([
+    'agent', 'watcher_start', 'watcher_stop', 'watcher_error', 'threat', 'alert',
+  ]);
+  const PERMISSION_GUARDS = [
+    { consent: 'clipboard', watcher: 'clipboard', input: '#scan-permission-clipboard',
+      status: '#scan-permission-state-clipboard', label: 'Clipboard Guard' },
+    { consent: 'folders', watcher: 'folder', input: '#scan-permission-folders',
+      status: '#scan-permission-state-folder', label: 'Folder Guard' },
+    { consent: 'inbox', watcher: 'email', input: '#scan-permission-inbox',
+      status: '#scan-permission-state-email', label: 'Inbox Guard' },
+  ];
+
+  const ROUTES = {
+    portal: { view: 'portal', title: 'My Protection', description: 'Your protection status and recent checks.' },
+    profile: { view: 'profile', title: 'Profile', description: 'Your account, active sessions, and privacy permissions.' },
+    scan: { view: 'scan', title: 'Scan', description: 'Analyse a message, a call recording or a video - or all three as one incident.' },
+    live: { view: 'live', title: 'Live Monitoring', description: 'Choose when your permitted watchers are active.' },
+    history: { view: 'history', title: 'Activity History', description: 'Scans and live-monitoring events together, with their recorded times.' },
+    analytics: { view: 'analytics', title: 'Analytics', description: 'What is being detected, and how the system is performing.' },
+    learning: { view: 'learning', title: 'Continuous Learning', description: 'Learn practical ways to recognise social-engineering attempts and verify requests.' },
+    settings: { view: 'settings', title: 'Settings', description: 'Each watcher is opt-in. Configure permitted sources and privacy controls.' },
+    'text-message-detection': {
+      view: 'scan', tab: 'text', title: 'Text & Message Detection',
+      description: 'Check messages and email for manipulation signals, suspicious links, and other indicators.',
+    },
+    'image-scam-detection': {
+      view: 'scan', tab: 'video', title: 'Image Scam Detection',
+      description: 'Upload an image for analysis with the existing image and video detection layer.',
+    },
+    'voice-scam-detection': {
+      view: 'scan', tab: 'voice', title: 'Voice Scam Detection',
+      description: 'Analyse an audio recording and review the acoustic signals and spoken-content findings.',
+    },
+    'video-deepfake-detection': {
+      view: 'scan', tab: 'video', title: 'Video & Deepfake Detection',
+      description: 'Upload a video for frame-level checks and review the available forensic indicators.',
+    },
+    'document-scanner': {
+      view: 'scan', tab: 'text', title: 'Document Scanner',
+      description: 'Analyse supported text-based documents without opening or executing them.',
+    },
+    'website-url-scanner': {
+      view: 'scan', tab: 'text', title: 'Website & URL Scanner',
+      description: 'Check a URL using the existing text and link-forensics analysis; the link is not visited.',
+    },
+    'live-center': {
+      view: 'live', title: 'Live Monitoring Center',
+      description: 'View your monitoring status, permitted sources, recent events, and controls.',
+    },
+    'threat-alerts': {
+      view: 'live', title: 'Real-Time Threat Alerts',
+      description: 'Review threat notifications recorded by your monitoring activity.',
+      focus: '#live-threat-alerts',
+    },
+    'agent-status': {
+      view: 'live', title: 'Monitoring Agent Status',
+      description: 'Check which monitoring agents are running and whether a source needs attention.',
+      focus: '#watcher-list',
+    },
+    'threat-analytics': {
+      view: 'analytics', title: 'Threat Analytics',
+      description: 'Explore scan totals, risk levels, channels, and available time-based statistics.',
+    },
+    'ai-threat-intelligence': { view: 'intelligence' },
+    'scan-history': {
+      view: 'history', title: 'Scan History',
+      description: 'Search previous scans, filter by risk or source, and open a saved scan report.',
+      historyKind: 'scans',
+    },
+    'threat-reports': { view: 'reports' },
+    'learning-center': {
+      view: 'learning', title: 'Security Learning Center',
+      description: 'Learn practical ways to recognise social-engineering attempts and verify requests.',
+    },
+    'scam-tutorials': {
+      view: 'learning', title: 'Scam Awareness Tutorials',
+      description: 'Explore short guides to message manipulation, synthetic media, and safer decisions.',
+      focus: '#learning-library-title',
+    },
+    'security-quiz': {
+      view: 'learning', title: 'Security Quiz',
+      description: 'Practise how to respond to suspicious and high-pressure requests.',
+      focus: '#learning-quiz-title',
+    },
+    'profile-devices': {
+      view: 'profile', title: 'Profile & Devices',
+      description: 'Manage your account details, active sign-in sessions, and privacy permissions.',
+    },
+    'settings-privacy': {
+      view: 'settings', title: 'Settings & Privacy',
+      description: 'Control which sources PhantomGuard may monitor and how those guards are configured.',
+    },
+    'help-support': { view: 'support' },
+  };
 
   const state = {
     route: 'portal',
+    view: 'portal',
     user: null,
     status: null,
-    radar: null,
+    monitorStatus: null,
+    monitorConsent: null,
     portalScene: null,
     files: { voice: null, video: null, multiAudio: null, multiVideo: null },
     live: null,
+    profileLink: null,
+    historyEntries: null,
+    historyRequest: 0,
+    historyVisible: 25,
+    historyRefreshTimer: null,
+    contentScrollTimer: null,
+    contentScrollActive: false,
+    historyRenderPending: false,
+    historyPendingPreserve: false,
+    liveHistoryRenderPending: false,
+    liveHistoryRequest: 0,
+    liveHistoryLoaded: false,
+    reportScans: [],
+    reportPayload: null,
+    reportRequest: 0,
+    documentFile: null,
+    liveHistoryTimer: null,
     booted: false,
   };
 
@@ -83,22 +196,70 @@ Harsha`,
   function closeModal() {
     $('#modal').hidden = true;
     $('#modal-content').innerHTML = '';
-    Assistant.setScan(null);
   }
 
   /* ------------------------------------------------------------------ */
   function go(route) {
+    const config = ROUTES[route] || ROUTES.portal;
     state.route = route;
-    $$('#nav a, #bottom-nav a').forEach(
-      (a) => a.classList.toggle('active', a.dataset.route === route));
-    $$('.view').forEach((v) => { v.hidden = v.dataset.view !== route; });
+    state.view = config.view;
+    $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
+    $$('#bottom-nav a').forEach(
+      (a) => a.classList.toggle('active', a.dataset.route === config.view));
+    const activeNavLink = $$('#nav a').find((a) => a.dataset.route === route);
+    if (activeNavLink) {
+      const group = activeNavLink.closest('.nav-group');
+      if (group) group.open = true;
+      activeNavLink.scrollIntoView({ block: 'nearest' });
+    }
+    closeMobileNav();
+    $$('.view').forEach((v) => { v.hidden = v.dataset.view !== config.view; });
     window.scrollTo({ top: 0, behavior: 'instant' });
     history.replaceState(null, '', '#' + route);
+    const view = $(`.view[data-view="${config.view}"]`);
+    const heading = view?.querySelector('.view-head h2');
+    const description = view?.querySelector('.view-head p');
+    if (config.title && heading) heading.textContent = config.title;
+    if (config.description && description) description.textContent = config.description;
+    if (config.view === 'history') $('#f-kind').value = config.historyKind || 'all';
+    if (config.view === 'scan') {
+      if (config.tab) {
+        $$('#scan-tabs button').forEach((button) =>
+          button.classList.toggle('active', button.dataset.tab === config.tab));
+        $$('.tab-panel').forEach((panel) => { panel.hidden = panel.dataset.panel !== config.tab; });
+      }
+      updateScanRoutePanels(route);
+    }
     const loaders = {
-      portal: loadPortal, profile: loadProfile, live: loadLive, history: loadHistory,
-      analytics: loadAnalytics, learning: loadLearning, settings: loadSettings,
+      portal: loadPortal, profile: loadProfile, scan: loadScan, live: loadLive,
+      history: loadHistory, analytics: loadAnalytics, learning: loadLearning,
+      settings: loadSettings, reports: loadReports,
     };
-    if (loaders[route]) loaders[route]();
+    if (loaders[config.view]) loaders[config.view]();
+    if (config.focus) {
+      requestAnimationFrame(() =>
+        $(config.focus, view)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  }
+
+  function closeMobileNav() {
+    $('#sidebar').classList.remove('open');
+    $('#mobile-nav-toggle').setAttribute('aria-expanded', 'false');
+  }
+
+  function updateScanRoutePanels(route) {
+    const isDocument = route === 'document-scanner';
+    const isUrl = route === 'website-url-scanner';
+    $('#text-scan-card').hidden = isDocument || isUrl;
+    $('#document-scan-card').hidden = !isDocument;
+    $('#url-scan-card').hidden = !isUrl;
+  }
+
+  function goToScanPermissions() {
+    go('scan');
+    requestAnimationFrame(() => {
+      $('#scan-permissions').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   /* ==================================================================
@@ -195,8 +356,8 @@ Harsha`,
 
   async function loadProfile() {
     try {
-      const [status, monitor, authConfig] = await Promise.all([
-        API.status(), API.monitorStatus(), API.authConfig(),
+      const [status, monitor, authConfig, account] = await Promise.all([
+        API.status(), API.monitorStatus(), API.authConfig(), API.me(),
       ]);
       const user = status.user;
       state.user = user;
@@ -208,36 +369,203 @@ Harsha`,
       $('#profile-phone').textContent = user.phone || 'Not linked';
       $('#profile-email').textContent = user.email || 'Not linked';
       $('#profile-display-name').value = user.display_name || '';
+      $('#profile-link-email').textContent = user.email || 'Not linked';
+      $('#profile-link-phone').textContent = user.phone || 'Not linked';
+      const questions = authConfig.security_questions || [];
+      const securityQuestion = account.user?.security_question_id || '';
+      const securitySelect = $('#profile-security-question');
+      securitySelect.replaceChildren(new Option('Choose a question', ''));
+      questions.forEach((question) => {
+        securitySelect.add(new Option(question.label, question.id));
+      });
+      securitySelect.value = securityQuestion;
+      $('#profile-security-state').textContent = securityQuestion
+        ? 'Security-question sign-in is enabled. You can update the question and answer here.'
+        : 'Not set up yet. Add a question and answer to enable sign-in without a code.';
+      $('#profile-security-answer').value = '';
+      $('#profile-security-confirm').value = '';
+      const missingChannel = !user.email ? 'email' : !user.phone ? 'sms' : null;
+      $('#profile-link-form').hidden = !missingChannel;
+      $('#profile-link-complete').hidden = !!missingChannel;
+      if (!state.profileLink && missingChannel) {
+        $('#profile-link-channel').value = missingChannel;
+      }
+      updateProfileLinkFields();
+      paintProfileSessions(account.sessions || []);
 
-      const enabled = monitor.watchers.filter((watcher) => watcher.config?.enabled);
-      const toggle = $('#profile-monitor-toggle');
-      toggle.checked = !!monitor.protected;
-      $('#profile-monitor-state').textContent = monitor.protected
-        ? `On - ${monitor.active_watchers} watcher(s) active`
-        : 'Off';
-      $('#profile-monitor-note').textContent = monitor.protected
-        ? 'Your selected watchers are running on this device.'
-        : enabled.length
-          ? 'Your selected watchers are ready to start.'
-          : 'Choose and configure at least one watcher in Settings before turning monitoring on.';
-      toggle.disabled = false;
+      paintMonitoringControls(monitor);
 
-      $('#profile-sms-status').textContent = authConfig.sms_configured
-        ? `SMS delivery is configured through ${authConfig.sms_provider}.`
-        : `SMS is not sending yet. ${authConfig.sms_provider || 'No provider'} is selected, `
-          + `but the backend is missing ${authConfig.sms_missing.join(', ')}. Add the required settings `
-          + 'to the backend environment and restart or redeploy it.';
-      paintSmsStatus(authConfig);
     } catch (e) {
       toast('Could not load profile', e.message, 'err');
     }
   }
 
-  function paintSmsStatus(config) {
-    const text = config.sms_configured
-      ? `Configured (${config.sms_provider}). Sign-in codes can be sent by SMS.`
-      : `Not configured: ${config.sms_missing.join(', ')}. SMS codes currently use development fallback, not mobile delivery.`;
-    $('#settings-sms-status').textContent = text;
+  function paintMonitoringControls(monitor) {
+    const watchers = monitor.watchers || [];
+    const enabled = watchers.filter((watcher) => watcher.config?.enabled);
+    const toggles = [
+      '#profile-monitor-toggle', '#settings-monitor-toggle',
+    ];
+    toggles.forEach((selector) => {
+      const toggle = $(selector);
+      toggle.checked = !!monitor.protected;
+      toggle.disabled = false;
+    });
+    $('#live-monitor-on').hidden = !!monitor.protected;
+    $('#live-monitor-off').hidden = !monitor.protected;
+    $('#profile-monitor-state').textContent = monitor.protected
+      ? `On - ${monitor.active_watchers} watcher(s) active`
+      : 'Off';
+    $('#profile-monitor-note').textContent = monitor.protected
+      ? 'Your selected watchers are running on this device.'
+      : enabled.length
+        ? 'Your selected watchers are ready to start.'
+        : 'Choose and configure at least one watcher in Settings before turning monitoring on.';
+    $('#settings-monitor-state').textContent = monitor.protected
+      ? `On - ${monitor.active_watchers} watcher(s) active`
+      : 'Off';
+    $('#settings-monitor-note').textContent = monitor.protected
+      ? 'Your permitted watchers are running on this device.'
+      : enabled.length
+        ? 'Your selected watchers are ready. Turn monitoring on when you are ready.'
+        : 'Enable and configure a permitted watcher below before turning monitoring on.';
+    $('#live-monitor-state').textContent = monitor.protected
+      ? `On · ${monitor.active_watchers} watcher${monitor.active_watchers === 1 ? '' : 's'} active`
+      : 'Off';
+    $('#live-monitor-note').textContent = monitor.protected
+      ? 'Your selected, permitted sources are being checked on this device.'
+      : enabled.length
+        ? 'Your sources are ready. Turn monitoring on whenever you are ready.'
+        : 'Choose and permit at least one guard in Scan before turning monitoring on.';
+  }
+
+  function updateProfileLinkFields() {
+    const channel = $('#profile-link-channel').value;
+    const email = channel === 'email';
+    const input = $('#profile-link-destination');
+    input.type = email ? 'email' : 'tel';
+    input.autocomplete = email ? 'email' : 'tel';
+    input.placeholder = email ? 'you@example.com' : '+91 98765 43210';
+    $('#profile-link-label').textContent = email ? 'Email address' : 'Mobile number';
+    const pending = !!state.profileLink;
+    $('#profile-link-channel').disabled = pending;
+    input.disabled = pending;
+    $('#btn-profile-link-send').disabled = pending;
+  }
+
+  function paintProfileSessions(sessions) {
+    const active = sessions.filter((session) => session.expires_at * 1000 > Date.now());
+    $('#profile-session-summary').textContent =
+      `${active.length} active session${active.length === 1 ? '' : 's'} for this account.`;
+    $('#profile-sessions').innerHTML = active.length
+      ? active.slice(0, 5).map((session) => `
+          <div class="profile-session">
+            <strong>${Render.esc((session.user_agent || 'Unknown device').slice(0, 110))}</strong>
+            <small>Last active ${Render.timeAgo(session.last_seen || session.created_at)}</small>
+            <time>${new Date(session.created_at * 1000).toLocaleDateString()}</time>
+          </div>`).join('')
+      : '<p class="muted">No active sessions found.</p>';
+  }
+
+  async function sendProfileLinkCode() {
+    const channel = $('#profile-link-channel').value;
+    const destination = $('#profile-link-destination').value.trim();
+    if (!destination) {
+      return toast('Enter a sign-in method', 'Add an email address or mobile number first.', 'err');
+    }
+    const button = $('#btn-profile-link-send');
+    button.disabled = true;
+    try {
+      const result = await API.linkIdentifier(destination, channel);
+      state.profileLink = { destination, channel };
+      $('#profile-link-verify').hidden = false;
+      $('#profile-link-code').value = '';
+      updateProfileLinkFields();
+      const note = result.delivered
+        ? `A verification code was sent to ${result.masked}.`
+        : (result.note || `Delivery is not configured (${result.delivery}).`);
+      $('#profile-link-note').textContent = note;
+      const localHost = ['localhost', '127.0.0.1', '[::1]', '::1']
+        .includes(location.hostname);
+      if (result.dev_code && localHost) {
+        $('#profile-link-note').textContent += ` Local development code: ${result.dev_code}`;
+      }
+      $('#profile-link-code').focus();
+    } catch (e) {
+      toast('Could not send verification code', e.message, 'err');
+    } finally {
+      if (!state.profileLink) button.disabled = false;
+    }
+  }
+
+  async function verifyProfileLink() {
+    const pending = state.profileLink;
+    const code = $('#profile-link-code').value.replace(/\D/g, '');
+    if (!pending) return toast('Request a code first', 'Verify the new email or phone number.', 'err');
+    if (code.length !== 6) return toast('Enter the full code', 'Use all six digits.', 'err');
+    const button = $('#btn-profile-link-verify');
+    button.disabled = true;
+    try {
+      await API.linkIdentifier(pending.destination, pending.channel, code);
+      state.profileLink = null;
+      $('#profile-link-verify').hidden = true;
+      $('#profile-link-note').textContent = 'Sign-in method linked successfully.';
+      $('#profile-link-destination').value = '';
+      $('#profile-link-code').value = '';
+      await loadProfile();
+      toast('Sign-in method linked', 'You can now use it to receive a login code.', 'ok');
+    } catch (e) {
+      toast('Could not verify sign-in method', e.message, 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function cancelProfileLink() {
+    state.profileLink = null;
+    $('#profile-link-verify').hidden = true;
+    $('#profile-link-note').textContent = '';
+    $('#profile-link-code').value = '';
+    updateProfileLinkFields();
+  }
+
+  async function saveSecurityQuestion() {
+    const questionId = $('#profile-security-question').value;
+    const answer = $('#profile-security-answer').value;
+    const confirmation = $('#profile-security-confirm').value;
+    if (!questionId) {
+      return toast('Choose a security question', 'Select the question you will use at sign-in.', 'err');
+    }
+    if (answer.trim().length < 8) {
+      return toast('Answer is too short', 'Use at least 8 characters and choose a unique answer.', 'err');
+    }
+    if (answer !== confirmation) {
+      return toast('Answers do not match', 'Enter the same answer in both fields.', 'err');
+    }
+
+    const button = $('#btn-save-security-question');
+    button.disabled = true;
+    button.textContent = 'Saving…';
+    try {
+      const result = await API.setSecurityQuestion(questionId, answer);
+      $('#profile-security-question').value = result.user.security_question_id || questionId;
+      $('#profile-security-answer').value = '';
+      $('#profile-security-confirm').value = '';
+      $('#profile-security-state').textContent =
+        'Security-question sign-in is enabled. Your answer is stored as a salted hash.';
+      toast('Security question saved', 'You can use it instead of an OTP at sign-in.', 'ok');
+    } catch (e) {
+      toast('Could not save security question', e.message, 'err');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Save security question';
+    }
+  }
+
+  async function signOutEverywhere() {
+    if (!confirm('Sign out of every device?')) return;
+    try { await API.logoutAll(); } catch (_) {}
+    Auth.signOut();
   }
 
   async function saveProfile() {
@@ -258,21 +586,23 @@ Harsha`,
   }
 
   async function setProfileMonitoring(enabled) {
-    const toggle = $('#profile-monitor-toggle');
-    toggle.disabled = true;
+    const toggles = [$('#profile-monitor-toggle'), $('#settings-monitor-toggle')];
+    const buttons = [$('#live-monitor-on'), $('#live-monitor-off')];
+    [...toggles, ...buttons].forEach((control) => { control.disabled = true; });
     try {
       if (enabled) {
         const status = await API.monitorStatus();
         if (!status.consent?.monitoring) {
-          toggle.checked = false;
-          await openConsent();
+          toggles.forEach((toggle) => { toggle.checked = false; });
+          toast('Permission needed', 'Choose the guards you want in Scan → Monitoring permissions.', 'err');
+          goToScanPermissions();
           return;
         }
         const selected = status.watchers.some((watcher) => watcher.config?.enabled);
         if (!selected) {
-          toggle.checked = false;
-          toast('Choose a watcher first', 'Open Settings and enable at least one permitted watcher.', 'err');
-          go('settings');
+          toggles.forEach((toggle) => { toggle.checked = false; });
+          toast('Choose a guard first', 'Select and permit at least one guard in Scan → Monitoring permissions.', 'err');
+          goToScanPermissions();
           return;
         }
         const updated = await API.monitorStart();
@@ -281,12 +611,12 @@ Harsha`,
         const updated = await API.monitorStop();
         paintShield(updated);
       }
-      await loadProfile();
+      await Promise.all([loadProfile(), loadSettings()]);
     } catch (e) {
-      toggle.checked = !enabled;
+      toggles.forEach((toggle) => { toggle.checked = !enabled; });
       toast('Could not update monitoring', e.message, 'err');
     } finally {
-      toggle.disabled = false;
+      [...toggles, ...buttons].forEach((control) => { control.disabled = false; });
     }
   }
 
@@ -297,7 +627,6 @@ Harsha`,
     $('#shield-sub').textContent = agent.protected
       ? `${agent.active_watchers} watcher(s) · ${Math.floor(agent.uptime_sec / 60)}m uptime`
       : 'enable monitoring in Settings';
-    $('#live-dot').classList.toggle('on', !!agent.protected);
   }
 
   function paintEngines(m) {
@@ -326,7 +655,6 @@ Harsha`,
     host.innerHTML = Render.full(result);
     Render.mountGauge(host, result);
     Render.hydrate(host);
-    Assistant.setScan(result.scan_id || null);
     host.scrollIntoView({ behavior: 'instant', block: 'start' });
     const f = result.fusion || {};
     if (f.level === 'high') toast('High risk detected', `SEPS ${Math.round(f.seps)}/100`, 'err');
@@ -418,25 +746,184 @@ Harsha`,
   }
 
   /* ==================================================================
+     SCAN PERMISSIONS
+     ================================================================== */
+  async function loadScan() {
+    try {
+      const [monitor, response] = await Promise.all([
+        API.monitorStatus(), API.monitorConfig(),
+      ]);
+      state.monitorStatus = monitor;
+      paintMonitoringControls(monitor);
+      paintScanPermissions(monitor, response.config, response.consent || monitor.consent);
+    } catch (e) {
+      toast('Could not load guard permissions', e.message, 'err');
+    }
+  }
+
+  function paintScanPermissions(monitor, config, consent = {}) {
+    state.monitorConsent = consent || {};
+    for (const guard of PERMISSION_GUARDS) {
+      const allowed = !!state.monitorConsent[guard.consent];
+      const watcher = (monitor.watchers || [])
+        .find((item) => item.key === guard.watcher);
+      const checkbox = $(guard.input);
+      checkbox.checked = allowed;
+
+      const email = config?.email || {};
+      const inboxReady = !!(email.host && email.user && email.password);
+      const status = watcher?.error
+        ? `Needs attention: ${watcher.error}`
+        : watcher?.running
+          ? 'Running'
+          : !allowed
+            ? 'Permission not granted'
+            : guard.watcher === 'email' && !inboxReady
+              ? 'Needs IMAP setup in Settings'
+              : 'Permitted · stopped';
+      const statusEl = $(guard.status);
+      statusEl.textContent = status;
+      statusEl.classList.toggle('running', !!watcher?.running);
+      statusEl.classList.toggle('guard-error', !!watcher?.error);
+    }
+
+    const selected = PERMISSION_GUARDS.some((guard) => $(guard.input).checked);
+    const running = (monitor.watchers || []).filter((watcher) => watcher.running).length;
+    const saveButton = $('#btn-save-scan-permissions');
+    saveButton.disabled = !selected;
+    saveButton.textContent = selected
+      ? 'Grant permission & start selected guards'
+      : 'Select at least one guard';
+    $('#btn-revoke-scan-permissions').disabled =
+      !state.monitorConsent.monitoring && !monitor.protected;
+    $('#scan-permission-summary').textContent = running
+      ? `${running} guard${running === 1 ? '' : 's'} running`
+      : state.monitorConsent.monitoring ? 'Permission granted · monitoring stopped' : 'No guards permitted';
+    const email = config?.email || {};
+    $('#scan-permission-message').textContent =
+      state.monitorConsent.inbox && !(email.host && email.user && email.password)
+      ? 'Inbox permission is saved, but Inbox Guard needs a host, username, and app password in Settings before it can start.'
+      : 'Saving grants permission and starts only the selected, configured guards.';
+  }
+
+  async function saveScanPermissions() {
+    const button = $('#btn-save-scan-permissions');
+    const grants = {
+      monitoring: true,
+      clipboard: $('#scan-permission-clipboard').checked,
+      folders: $('#scan-permission-folders').checked,
+      inbox: $('#scan-permission-inbox').checked,
+      learning: state.monitorConsent?.learning ?? true,
+    };
+    if (!grants.clipboard && !grants.folders && !grants.inbox) return;
+
+    button.disabled = true;
+    button.textContent = 'Applying permissions…';
+    try {
+      const result = await API.grantConsent(grants);
+      state.user = result.user;
+      await loadScan();
+      (result.notes || []).forEach((note) => toast('Guard setup', note));
+      const active = result.agent?.active_watchers || 0;
+      toast(active ? 'Monitoring started' : 'Permissions saved',
+        active ? `${active} selected guard(s) are running.`
+          : 'No selected guard is running yet; check each guard status and Settings.',
+        active ? 'ok' : '');
+      if (state.view === 'live') await loadLive();
+    } catch (e) {
+      toast('Could not apply guard permissions', e.message, 'err');
+    } finally {
+      const selected = PERMISSION_GUARDS.some((guard) => $(guard.input).checked);
+      button.disabled = !selected;
+      button.textContent = selected
+        ? 'Grant permission & start selected guards'
+        : 'Select at least one guard';
+    }
+  }
+
+  async function revokeScanPermissions() {
+    if (!confirm('Stop all guards and revoke every monitoring permission?')) return;
+    const button = $('#btn-revoke-scan-permissions');
+    button.disabled = true;
+    try {
+      const result = await API.revokeConsent();
+      state.user = result.user;
+      await Promise.all([loadScan(), loadProfile(), loadSettings()]);
+      toast('Permissions revoked', 'All monitoring guards have been stopped.', 'ok');
+      if (state.view === 'live') await loadLive();
+    } catch (e) {
+      toast('Could not revoke permissions', e.message, 'err');
+    } finally {
+      button.disabled =
+        !state.monitorConsent?.monitoring && !state.monitorStatus?.protected;
+    }
+  }
+
+  /* ==================================================================
      LIVE
      ================================================================== */
   async function loadLive() {
-    if (!state.radar) state.radar = Scenes.radar($('#radar-host'));
-    $('#radar-legend').innerHTML = `
-      <span><i style="background:#2fe0a0"></i>clean</span>
-      <span><i style="background:#ffb340"></i>suspicious</span>
-      <span><i style="background:#ff4d6a"></i>high risk</span>`;
     try {
-      const [st, ev] = await Promise.all([API.monitorStatus(), API.events(40)]);
+      const [st] = await Promise.all([API.monitorStatus(), loadLiveHistory()]);
+      paintMonitoringControls(st);
       paintWatchers(st);
       paintShield(st);
-      const feed = $('#live-feed');
-      feed.innerHTML = ev.events.length
-        ? ev.events.map((e) => feedRow({
-            kind: e.kind, message: e.message, ts: e.created_at, severity: e.severity,
-          })).join('')
-        : '<div class="muted pad">No events yet. Turn on a watcher in Settings.</div>';
     } catch (e) { toast('Could not load monitor', e.message, 'err'); }
+  }
+
+  async function loadLiveHistory() {
+    const host = $('#live-history-list');
+    const alertHost = $('#live-threat-alert-list');
+    const request = ++state.liveHistoryRequest;
+    if (!state.liveHistoryLoaded) {
+      host.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+      alertHost.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    }
+    try {
+      const [scanResponse, eventResponse] = await Promise.all([
+        API.history({ limit: 200 }), API.events(200),
+      ]);
+      if (request !== state.liveHistoryRequest) return;
+      if (state.view === 'live' && state.contentScrollActive) {
+        state.liveHistoryRenderPending = true;
+        return;
+      }
+      const entries = [
+        ...(scanResponse.scans || [])
+          .filter((scan) => scan.source !== 'manual')
+          .map((scan) => ({ type: 'scan', timestamp: scan.created_at, scan })),
+        ...(eventResponse.events || [])
+          .filter((event) => MONITOR_HISTORY_KINDS.has(event.kind))
+          .map((event) => ({ type: 'monitor', timestamp: event.created_at, event })),
+      ].filter((entry) => {
+        const selected = $('#live-history-source').value;
+        if (!selected) return true;
+        const source = entry.type === 'scan'
+          ? entry.scan.source
+          : entry.event.watcher;
+        return source === selected;
+      }).sort((a, b) => b.timestamp - a.timestamp);
+      host.innerHTML = entries.length
+        ? entries.map(historyEntry).join('')
+        : '<div class="pad muted">No live monitoring activity matches this guard yet.</div>';
+      const alerts = (eventResponse.events || [])
+        .filter((event) => ['threat', 'alert'].includes(event.kind))
+        .sort((a, b) => b.created_at - a.created_at);
+      alertHost.innerHTML = alerts.length
+        ? alerts.map((event) => historyEntry({
+          type: 'monitor', timestamp: event.created_at, event,
+        })).join('')
+        : '<div class="pad muted">No recorded threat alerts yet.</div>';
+      state.liveHistoryLoaded = true;
+    } catch (e) {
+      if (request !== state.liveHistoryRequest) return;
+      if (!state.liveHistoryLoaded) {
+        host.innerHTML = `<div class="pad muted">${Render.esc(e.message)}</div>`;
+        alertHost.innerHTML = `<div class="pad muted">${Render.esc(e.message)}</div>`;
+      } else {
+        toast('Could not refresh monitoring activity', e.message, 'err');
+      }
+    }
   }
 
   function paintWatchers(st) {
@@ -456,21 +943,10 @@ Harsha`,
       </div>`).join('');
   }
 
-  function feedRow({ kind, message, ts, severity }) {
-    const alert = severity === 'critical' || severity === 'warning' || kind === 'alert';
-    const time = new Date((ts || Date.now() / 1000) * 1000)
-      .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    return `<div class="feed-row ${alert ? 'alert' : ''}">
-      <div class="feed-time">${time}</div>
-      <div class="feed-body"><span class="feed-kind">${Render.esc(kind)}</span>
-        ${Render.esc(message)}</div></div>`;
-  }
-
   function onLiveEvent(ev) {
     if (ev.kind === 'hello') { if (ev.status) paintShield(ev.status); return; }
     if (ev.kind === 'ping') return;
 
-    if (ev.kind === 'scan' && state.radar) state.radar.addBlip(ev.level);
     if (ev.kind === 'alert') {
       toast(ev.severity === 'critical' ? 'THREAT DETECTED' : 'Suspicious activity',
         ev.message, ev.severity === 'critical' ? 'err' : '');
@@ -478,39 +954,176 @@ Harsha`,
       setTimeout(() => $('#shield-status').classList.remove('alert'), 4000);
     }
 
-    const feed = $('#live-feed');
-    if (feed) {
-      const msg = ev.kind === 'scan'
-        ? `${ev.title} - SEPS ${Math.round(ev.seps)} (${ev.level})`
-        : ev.message || ev.state || JSON.stringify(ev);
-      if (feed.querySelector('.muted')) feed.innerHTML = '';
-      feed.insertAdjacentHTML('afterbegin', feedRow({
-        kind: ev.kind, message: msg, ts: ev.ts,
-        severity: ev.severity || (ev.level === 'high' ? 'critical' : 'info'),
-      }));
-      while (feed.children.length > 80) feed.lastElementChild.remove();
+    if (ev.kind === 'scan' && state.view === 'portal') loadPortal();
+    if (state.view === 'history' &&
+        ['scan', 'alert', 'watcher', 'agent', 'feedback', 'threat',
+          'watcher_start', 'watcher_stop', 'watcher_error'].includes(ev.kind)) {
+      scheduleHistoryRefresh();
     }
+    if (state.view === 'live' &&
+        ['scan', 'alert', 'watcher', 'agent', 'threat',
+          'watcher_start', 'watcher_stop', 'watcher_error'].includes(ev.kind)) {
+      scheduleLiveHistoryRefresh();
+    }
+    if (['watcher', 'agent'].includes(ev.kind) && state.view === 'live') {
+      API.monitorStatus().then((st) => {
+        paintMonitoringControls(st);
+        paintWatchers(st);
+        paintShield(st);
+      }).catch(() => {});
+    }
+  }
 
-    if (ev.kind === 'scan' && state.route === 'portal') loadPortal();
-    if (ev.kind === 'watcher' || ev.kind === 'agent') {
-      API.monitorStatus().then((st) => { paintWatchers(st); paintShield(st); }).catch(() => {});
-    }
+  function scheduleHistoryRefresh() {
+    clearTimeout(state.historyRefreshTimer);
+    state.historyRefreshTimer = setTimeout(() => loadHistory({ preservePosition: true }), 450);
+  }
+
+  function scheduleLiveHistoryRefresh() {
+    clearTimeout(state.liveHistoryTimer);
+    state.liveHistoryTimer = setTimeout(() => loadLiveHistory(), 450);
   }
 
   /* ==================================================================
      HISTORY
      ================================================================== */
-  async function loadHistory() {
+  async function loadHistory({ preservePosition = false } = {}) {
     const host = $('#history-list');
-    host.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    const request = ++state.historyRequest;
+    if (!state.historyEntries) {
+      host.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    }
     try {
-      const r = await API.history({
-        limit: 100, level: $('#f-level').value, source: $('#f-source').value,
-      });
-      host.innerHTML = r.scans.length
-        ? r.scans.map(Render.scanRow).join('')
-        : '<div class="pad muted">Nothing matches those filters.</div>';
-    } catch (e) { host.innerHTML = `<div class="pad muted">${Render.esc(e.message)}</div>`; }
+      const [scanResponse, eventResponse] = await Promise.all([
+        API.history({ limit: 200 }), API.events(200),
+      ]);
+      if (request !== state.historyRequest) return;
+      state.historyEntries = [
+        ...(scanResponse.scans || [])
+          .map((scan) => ({ type: 'scan', timestamp: scan.created_at, scan })),
+        ...(eventResponse.events || [])
+          .filter((event) => MONITOR_HISTORY_KINDS.has(event.kind))
+          .map((event) => ({ type: 'monitor', timestamp: event.created_at, event })),
+      ].sort((a, b) => b.timestamp - a.timestamp);
+      renderHistory({ preservePosition });
+    } catch (e) {
+      if (request !== state.historyRequest) return;
+      if (!state.historyEntries) {
+        host.innerHTML = `<div class="pad muted">${Render.esc(e.message)}</div>`;
+        $('#history-count').textContent = '';
+      } else {
+        toast('Could not refresh activity history', e.message, 'err');
+      }
+    }
+  }
+
+  function renderHistory({ preservePosition = false } = {}) {
+    if (!state.historyEntries) return;
+    if (state.view === 'history' && state.contentScrollActive) {
+      state.historyRenderPending = true;
+      state.historyPendingPreserve ||= preservePosition;
+      return;
+    }
+    const host = $('#history-list');
+    const anchor = preservePosition
+      ? [...host.querySelectorAll('[data-history-key]')].find((entry) => {
+        const rect = entry.getBoundingClientRect();
+        return rect.bottom > 0 && rect.top < window.innerHeight;
+      })
+      : null;
+    const anchorKey = anchor?.dataset.historyKey;
+    const anchorTop = anchor?.getBoundingClientRect().top;
+    const kind = $('#f-kind').value;
+    const level = $('#f-level').value;
+    const source = $('#f-source').value;
+    const query = $('#history-search').value.trim().toLocaleLowerCase();
+    const filtered = state.historyEntries.filter((entry) => {
+      if (kind === 'scans' && entry.type !== 'scan') return false;
+      if (kind === 'monitoring' && entry.type === 'scan' &&
+          entry.scan.source === 'manual') return false;
+      if (entry.type === 'scan') {
+        if (level && entry.scan.level !== level) return false;
+        if (source && entry.scan.source !== source) return false;
+      } else {
+        const eventLevel = entry.event.severity === 'critical' ? 'high'
+          : entry.event.severity === 'warning' ? 'medium' : 'low';
+        if (level && eventLevel !== level) return false;
+        if (source && entry.event.watcher !== source) return false;
+      }
+      if (query) {
+        const searchable = entry.type === 'scan'
+          ? [entry.scan.title, entry.scan.excerpt, entry.scan.modality,
+            entry.scan.source, entry.scan.level]
+          : [entry.event.message, entry.event.kind, entry.event.watcher,
+            entry.event.severity];
+        if (!searchable.some((value) => String(value || '').toLocaleLowerCase().includes(query))) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (anchorKey) {
+      const anchorIndex = filtered.findIndex((entry) => historyEntryKey(entry) === anchorKey);
+      if (anchorIndex >= state.historyVisible) state.historyVisible = anchorIndex + 1;
+    }
+    const visible = filtered.slice(0, state.historyVisible);
+    host.innerHTML = visible.length
+      ? visible.map(historyEntry).join('')
+      : '<div class="pad muted">Nothing matches those filters. Try a different search or filter.</div>';
+    if (anchorKey) {
+      const restored = [...host.querySelectorAll('[data-history-key]')]
+        .find((entry) => entry.dataset.historyKey === anchorKey);
+      if (restored) window.scrollBy({ top: restored.getBoundingClientRect().top - anchorTop, behavior: 'instant' });
+    }
+    $('#history-count').textContent = filtered.length
+      ? `Showing ${visible.length} of ${filtered.length} matching records`
+      : 'No matching records';
+    $('#history-more').hidden = visible.length >= filtered.length;
+  }
+
+  function historyEntryKey(entry) {
+    if (entry.type === 'scan') return `scan:${entry.scan.id}`;
+    const event = entry.event;
+    return `event:${event.id || `${entry.timestamp}:${event.kind}:${event.watcher || ''}`}`;
+  }
+
+  function historyEntry(entry) {
+    const date = new Date(entry.timestamp * 1000);
+    const iso = Number.isNaN(date.getTime()) ? '' : date.toISOString();
+    const time = Number.isNaN(date.getTime())
+      ? 'Time unavailable'
+      : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    if (entry.type === 'scan') {
+      const scan = entry.scan;
+      const level = ['high', 'medium', 'low'].includes(scan.level) ? scan.level : 'low';
+      const feedback = scan.feedback
+        ? `<span class="tag fb-${Render.esc(scan.feedback.verdict)}">you: ${Render.esc(scan.feedback.verdict)}</span>`
+        : '';
+      return `<button class="history-entry history-scan scan-row" type="button"
+        data-history-key="scan:${Render.esc(scan.id)}" data-scan="${Render.esc(scan.id)}">
+        <span class="history-marker ${Render.esc(level)}">SCAN</span>
+        <span class="history-entry-body">
+          <strong>${Render.esc(scan.title || scan.excerpt || 'Untitled scan')}</strong>
+          <span class="history-entry-meta"><span class="tag">${Render.esc(scan.modality)}</span>
+            <span class="tag">${Render.esc(scan.source)}</span>${feedback}</span>
+        </span>
+        <span class="history-entry-side"><span class="sr-score ${Render.esc(level)}">${scan.seps != null ? Math.round(scan.seps) : '-'}</span>
+          <time ${iso ? `datetime="${Render.esc(iso)}"` : ''}>${Render.esc(time)}</time></span>
+      </button>`;
+    }
+    const event = entry.event;
+    const severity = ['critical', 'warning'].includes(event.severity) ? ' alert' : '';
+    const source = event.watcher ? event.watcher.replace(/_/g, ' ') : event.kind.replace(/_/g, ' ');
+    return `<article class="history-entry history-monitor${severity}"
+      data-history-key="${Render.esc(historyEntryKey(entry))}">
+      <span class="history-marker monitor">LIVE</span>
+      <span class="history-entry-body">
+        <strong>${Render.esc(event.message || 'Monitoring event')}</strong>
+        <span class="history-entry-meta"><span class="tag">${Render.esc(source)}</span>
+          <span class="tag">${Render.esc(event.kind.replace(/_/g, ' '))}</span></span>
+      </span>
+      <time ${iso ? `datetime="${Render.esc(iso)}"` : ''}>${Render.esc(time)}</time>
+    </article>`;
   }
 
   async function openScan(id) {
@@ -520,7 +1133,6 @@ Harsha`,
       const p = row.payload || {};
       p.scan_id = row.id;
       state.modalResult = p;
-      Assistant.setScan(row.id);
       const fb = row.feedback
         ? `<div class="card"><h3>Your verdict</h3><p class="muted">You marked this as
              <b style="color:${row.feedback.verdict === 'scam' ? '#ff4d6a' : '#2fe0a0'}">
@@ -540,15 +1152,19 @@ Harsha`,
     try {
       const [s, status] = await Promise.all([API.stats(), API.status()]);
       $('#an-kpi').innerHTML =
-        Render.kpi('Total scans', s.scans.total, `${s.scans.last_7d} in the last 7 days`) +
-        Render.kpi('Threats caught', s.levels.high + s.levels.medium,
-          `${s.levels.high} high risk`, s.levels.high ? 'danger' : '') +
+        Render.kpi('Total scans', s.scans.total, 'all saved scans') +
+        Render.kpi('Scans this week', s.scans.last_7d, 'last 7 days') +
+        Render.kpi('Threats detected', s.levels.high + s.levels.medium,
+          'high and suspicious results', s.levels.high ? 'danger' : '') +
+        Render.kpi('High-risk threats', s.levels.high,
+          'based on saved scan classifications', s.levels.high ? 'danger' : '') +
+        Render.kpi('Clean results', s.levels.low, 'low-risk scan results', 'good') +
         Render.kpi('Feedback agreement', s.feedback_agreement != null
           ? Math.round(s.feedback_agreement * 100) + '%' : '-',
           `${s.feedback_reviewed} reviewed · ${s.feedback.scam} scam / ${s.feedback.safe} safe · not benchmark accuracy`) +
         Render.kpi('Clean rate', s.scans.total
           ? Math.round((s.levels.low / s.scans.total) * 100) + '%' : '-',
-          `${s.levels.low} scans looked fine`);
+          'of all saved scans');
 
       Charts.daily($('#chart-daily'), s.daily);
       Charts.ranked($('#chart-tech'),
@@ -591,7 +1207,9 @@ Harsha`,
      ================================================================== */
   async function loadLearning() {
     try {
-      const [runs, status] = await Promise.all([API.learnRuns(), API.status()]);
+      const [runs, status, history] = await Promise.all([
+        API.learnRuns(), API.status(), API.history({ limit: 6 }),
+      ]);
       const s = status.stats, w = status.fusion, sch = runs.scheduler || {};
       $('#learn-kpi').innerHTML =
         Render.kpi('Confirmed verdicts', s.feedback.total,
@@ -631,7 +1249,149 @@ Harsha`,
           <div class="run-time">${Render.timeAgo(r.created_at)}</div></div>`;
       }).join('') : `<div class="pad muted">No training runs yet. Confirm a few verdicts, then
         run a cycle - or wait for the scheduled one.</div>`;
+      $('#learning-scan-history').innerHTML = (history.scans || []).length
+        ? history.scans.map((scan) => historyEntry({
+          type: 'scan', timestamp: scan.created_at, scan,
+        })).join('')
+        : '<div class="pad muted">Your completed scans will appear here with their recorded times.</div>';
     } catch (e) { toast('Could not load learning', e.message, 'err'); }
+  }
+
+  async function loadReports() {
+    const request = ++state.reportRequest;
+    const select = $('#report-scan-select');
+    $('#btn-prepare-report').disabled = true;
+    $('#btn-prepare-report').textContent = 'Prepare report';
+    $('#btn-print-report').disabled = true;
+    $('#report-preview').innerHTML = '';
+    $('#report-status').textContent = 'Loading saved scan results…';
+    select.innerHTML = '<option value="">Loading your scans…</option>';
+    state.reportPayload = null;
+    try {
+      const response = await API.history({ limit: 200 });
+      if (request !== state.reportRequest) return;
+      state.reportScans = response.scans || [];
+      if (!state.reportScans.length) {
+        select.innerHTML = '<option value="">No saved scans yet</option>';
+        $('#report-status').textContent = 'Run a scan first; its saved result can then be turned into a report.';
+        return;
+      }
+      select.innerHTML = '<option value="">Choose a saved scan</option>' +
+        state.reportScans.map((scan) => {
+          const date = new Date(scan.created_at * 1000).toLocaleString();
+          const title = scan.title || scan.excerpt || 'Untitled scan';
+          return `<option value="${Render.esc(scan.id)}">${Render.esc(date)} · ` +
+            `${Render.esc((scan.level || 'unknown').toUpperCase())} · ${Render.esc(title)}</option>`;
+        }).join('');
+      $('#report-status').textContent =
+        `${state.reportScans.length} saved scan(s) available. Select one to prepare a report.`;
+      $('#btn-prepare-report').disabled = false;
+    } catch (error) {
+      if (request !== state.reportRequest) return;
+      select.innerHTML = '<option value="">Scan history unavailable</option>';
+      $('#report-status').textContent = error.message || 'Could not load saved scans.';
+      toast('Could not load report sources', error.message, 'err');
+    }
+  }
+
+  async function prepareReport() {
+    const id = $('#report-scan-select').value;
+    if (!id) {
+      $('#report-status').textContent = 'Choose a saved scan first.';
+      return;
+    }
+    const request = ++state.reportRequest;
+    const button = $('#btn-prepare-report');
+    button.disabled = true;
+    button.textContent = 'Preparing…';
+    $('#btn-print-report').disabled = true;
+    $('#report-status').textContent = 'Loading the saved scan report…';
+    try {
+      const row = await API.scan(id);
+      if (request !== state.reportRequest || $('#report-scan-select').value !== id) return;
+      const payload = row.payload || {};
+      const date = new Date(row.created_at * 1000);
+      const timestamp = Number.isNaN(date.getTime()) ? 'Time unavailable' : date.toLocaleString();
+      const score = row.seps ?? payload.fusion?.seps;
+      const level = row.level || payload.fusion?.level || 'unknown';
+      const indicators = [
+        ...(payload.text?.indicators || []),
+        ...(payload.voice?.indicators || []),
+        ...(payload.video?.indicators || []),
+      ];
+      const indicatorList = indicators.length
+        ? `<ul>${indicators.map((item) => `<li><strong>${Render.esc(item.name || 'Indicator')}</strong>` +
+          `${item.description || item.detail ? ` — ${Render.esc(item.description || item.detail)}` : ''}</li>`).join('')}</ul>`
+        : '<p class="muted">No suspicious indicators were returned in the saved result.</p>';
+      const recommendation = payload.fusion?.recommendation
+        || 'No recommendation was included in the saved result.';
+      const title = row.title || 'Scan report';
+      state.reportPayload = { row, payload, title, timestamp, score, level, indicatorList, recommendation };
+      $('#report-preview').innerHTML = `
+        <article class="card report-preview-card">
+          <div class="section-title-row"><div><span class="section-kicker">SAVED SCAN REPORT</span>
+            <h3>${Render.esc(title)}</h3></div><span class="tag">${Render.esc(timestamp)}</span></div>
+          <div class="report-summary">
+            <div><span>Risk score</span><strong>${score == null ? 'Not available' : `${Math.round(score)} / 100`}</strong></div>
+            <div><span>Risk level</span><strong>${Render.esc(level)}</strong></div>
+            <div><span>Modality</span><strong>${Render.esc(row.modality || 'Not recorded')}</strong></div>
+            <div><span>Source</span><strong>${Render.esc(row.source || 'Not recorded')}</strong></div>
+          </div>
+          <h3>Suspicious indicators</h3>${indicatorList}
+          <h3>Recommendation</h3><p>${Render.esc(recommendation)}</p>
+          <details class="report-details"><summary>Show full saved analysis</summary>
+            <div class="report-full-result">${Render.full(payload, { feedback: false })}</div>
+          </details>
+        </article>`;
+      const preview = $('#report-preview');
+      Render.hydrate(preview);
+      Render.mountGauge(preview, payload);
+      $('#report-status').textContent =
+        'Report ready. Review the saved results, then choose Print / Save as PDF.';
+      $('#btn-print-report').disabled = false;
+    } catch (error) {
+      if (request !== state.reportRequest) return;
+      $('#report-status').textContent = error.message || 'Could not prepare this report.';
+      toast('Could not prepare report', error.message, 'err');
+    } finally {
+      if (request === state.reportRequest) {
+        button.disabled = !$('#report-scan-select').value;
+        button.textContent = 'Prepare report';
+      }
+    }
+  }
+
+  function printReport() {
+    const report = state.reportPayload;
+    if (!report) return toast('No report prepared', 'Choose and prepare a saved scan first.');
+    const sheet = $('#report-print-sheet');
+    const score = report.score == null ? 'Not available' : `${Math.round(report.score)} / 100`;
+    sheet.innerHTML = `
+      <header class="print-report-head">
+        <p>PHANTOMGUARD · SOCIAL ENGINEERING DEFENSE</p>
+        <h1>Threat scan report</h1>
+        <h2>${Render.esc(report.title)}</h2>
+        <p>${Render.esc(report.timestamp)}</p>
+      </header>
+      <section class="print-report-summary">
+        <p><strong>Risk score:</strong> ${Render.esc(score)}</p>
+        <p><strong>Risk level:</strong> ${Render.esc(report.level)}</p>
+        <p><strong>Modality:</strong> ${Render.esc(report.row.modality || 'Not recorded')}</p>
+        <p><strong>Source:</strong> ${Render.esc(report.row.source || 'Not recorded')}</p>
+      </section>
+      <section><h2>Suspicious indicators</h2>${report.indicatorList}</section>
+      <section><h2>Recommendation</h2><p>${Render.esc(report.recommendation)}</p></section>
+      <section class="print-full-analysis"><h2>Full saved analysis</h2>
+        ${Render.full(report.payload, { feedback: false })}</section>`;
+    sheet.hidden = false;
+    sheet.setAttribute('aria-hidden', 'false');
+    const previousTitle = document.title;
+    document.title = `PhantomGuard - ${report.title}`;
+    window.print();
+    document.title = previousTitle;
+    sheet.hidden = true;
+    sheet.setAttribute('aria-hidden', 'true');
+    sheet.replaceChildren();
   }
 
   /* ==================================================================
@@ -639,10 +1399,10 @@ Harsha`,
      ================================================================== */
   async function loadSettings() {
     try {
-      const [{ config, consent }, status, smsConfig] = await Promise.all([
-        API.monitorConfig(), API.status(), API.authConfig(),
+      const [{ config, consent }, status] = await Promise.all([
+        API.monitorConfig(), API.status(),
       ]);
-      paintSmsStatus(smsConfig);
+      paintMonitoringControls(status.agent);
       const c = config;
       $('#w-clip').checked = !!c.clipboard.enabled;
       $('#w-clip-int').value = c.clipboard.interval_sec;
@@ -663,7 +1423,6 @@ Harsha`,
 
       paintPermissionCard(consent);
       lockUngranted(consent);
-      loadKeys();
 
       const h = status.agent.host || {};
       const u = status.user;
@@ -672,7 +1431,6 @@ Harsha`,
       $('#sys-info').innerHTML =
         metric('Signed in as', u.email || u.phone || 'Account') +
         metric('Role', u.is_owner ? 'device owner' : 'member') +
-        metric('Email delivery', status.email_delivery) +
         metric('Platform', `${h.platform || '-'} ${h.release || ''}`) +
         metric('Python', h.python || '-') +
         metric('Database', (status.db || '').split(/[\\/]/).pop() || '-');
@@ -691,11 +1449,15 @@ Harsha`,
            ${chip(c.clipboard, 'Clipboard')}${chip(c.folders, 'Folders')}
            ${chip(c.inbox, 'Inbox')}${chip(c.learning, 'Learning')}
          </div>
-         <button class="btn small" id="btn-edit-consent">Change what's allowed</button>`
+         <button class="btn small" data-goto="scan" data-scroll-to="#scan-permissions">
+           Change what's allowed
+         </button>`
       : `<h3>24/7 monitoring is off</h3>
          <p class="muted">Nothing is being watched. Review what each watcher reads,
             then choose which ones to turn on.</p>
-         <button class="btn primary small" id="btn-edit-consent">Review permissions</button>`;
+         <button class="btn primary small" data-goto="scan" data-scroll-to="#scan-permissions">
+           Review permissions
+         </button>`;
   }
 
   /** A switch the user has not given permission for cannot be flipped. */
@@ -715,7 +1477,8 @@ Harsha`,
           card.appendChild(note);
         }
         note.innerHTML = 'Not permitted yet - <button class="linkish" ' +
-          'data-open-consent>grant permission</button> to enable this watcher.';
+          'data-goto="scan" data-scroll-to="#scan-permissions">grant permission</button> ' +
+          'to enable this watcher.';
       } else if (note) { note.remove(); }
     }
   }
@@ -755,77 +1518,6 @@ Harsha`,
     finally { btn.disabled = false; btn.textContent = 'Save & apply'; }
   }
 
-  /* ---------------- API keys ---------------- */
-  async function loadKeys() {
-    try {
-      const r = await API.listKeys();
-      state.providers = r.providers;
-
-      $('#enc-badge').innerHTML = r.encryption
-        ? '<span class="ok">Keys encrypted at rest</span>'
-        : '<span class="warn">Install <code>cryptography</code> to store keys</span>';
-
-      $('#keys-list').innerHTML = r.keys.length ? r.keys.map((k) => {
-        const p = r.providers.find((x) => x.id === k.provider) || {};
-        return `<div class="key-row ${k.is_default ? 'active' : ''}" data-key="${k.id}">
-          <div class="key-main">
-            <strong>${Render.esc(p.label || k.provider)}</strong>
-            <code>${Render.esc(k.hint || '')}</code>
-            ${k.is_default ? '<span class="tag">in use</span>' : ''}
-          </div>
-          <div class="key-sub">Automatic free-tier model
-            ${k.last_error ? `· <span class="ai-err">${Render.esc(k.last_error)}</span>` : ''}
-            ${k.last_used_at ? '· last used ' + Render.timeAgo(k.last_used_at) : ''}</div>
-          <div class="key-acts">
-            ${k.is_default ? '' : '<button class="linkish" data-key-default>use this</button>'}
-            <button class="linkish" data-key-test>test</button>
-            <button class="linkish danger" data-key-del>remove</button>
-          </div></div>`;
-      }).join('') : '<div class="muted pad">No provider connected yet.</div>';
-    } catch (e) { toast('Could not load API keys', e.message, 'err'); }
-  }
-
-  function keyResult(html, ok) {
-    const el = $('#key-result');
-    el.hidden = false;
-    el.className = 'key-result ' + (ok ? 'ok' : 'err');
-    el.innerHTML = html;
-  }
-
-  async function saveKey() {
-    const key = $('#key-secret').value;
-    const btn = $('#btn-save-key');
-    btn.disabled = true; btn.textContent = 'Verifying…';
-    try {
-      await API.addKey({ key, verify: true });
-      $('#key-secret').value = '';
-      keyResult('Key verified and stored, encrypted on this device.', true);
-      toast('Provider connected', 'The assistant is ready', 'ok');
-      await loadKeys();
-      Assistant.refresh();
-    } catch (e) {
-      keyResult(Render.esc(e.message), false);
-    } finally { btn.disabled = false; btn.textContent = 'Verify & save'; }
-  }
-
-  async function testKey(body, btn) {
-    const label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
-    try {
-      const r = await API.testKey(body);
-      keyResult(r.ok
-        ? `Works - ${Render.esc(r.provider)} automatic model replied
-           "${Render.esc(r.reply)}".`
-        : Render.esc(r.error), r.ok);
-    } catch (e) { keyResult(Render.esc(e.message), false); }
-    finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
-  }
-
-  async function openConsent() {
-    await Auth.renderConsent();
-    Auth.showScreen('consent');
-  }
-
   async function revokePermission() {
     if (!confirm('Revoke monitoring permission? All watchers stop immediately.')) return;
     try {
@@ -860,19 +1552,70 @@ Harsha`,
       event.preventDefault();
       go(link.dataset.route);
     });
+    $('#mobile-nav-toggle').addEventListener('click', () => {
+      const sidebar = $('#sidebar');
+      const open = !sidebar.classList.contains('open');
+      sidebar.classList.toggle('open', open);
+      $('#mobile-nav-toggle').setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', (event) => {
+      if ($('#sidebar').classList.contains('open') &&
+          !event.target.closest('#sidebar, #mobile-nav-toggle')) closeMobileNav();
+    });
     addEventListener('hashchange', () => {
       const route = location.hash.slice(1);
-      if (['portal', 'profile', 'scan', 'live', 'history', 'analytics', 'learning', 'settings']
-        .includes(route)) go(route);
+      if (Object.prototype.hasOwnProperty.call(ROUTES, route)) go(route);
     });
+    addEventListener('scroll', () => {
+      if (!['history', 'live'].includes(state.view)) return;
+      state.contentScrollActive = true;
+      clearTimeout(state.contentScrollTimer);
+      state.contentScrollTimer = setTimeout(() => {
+        state.contentScrollActive = false;
+        if (state.view === 'history' && state.historyRenderPending) {
+          const preservePosition = state.historyPendingPreserve;
+          state.historyRenderPending = false;
+          state.historyPendingPreserve = false;
+          renderHistory({ preservePosition });
+        }
+        if (state.view === 'live' && state.liveHistoryRenderPending) {
+          state.liveHistoryRenderPending = false;
+          loadLiveHistory();
+        }
+      }, 240);
+    }, { passive: true });
     $('#btn-save-profile').addEventListener('click', saveProfile);
     $('#profile-monitor-toggle').addEventListener('change', (event) => {
       setProfileMonitoring(event.target.checked);
     });
+    $('#settings-monitor-toggle').addEventListener('change', (event) => {
+      setProfileMonitoring(event.target.checked);
+    });
+    $('#live-monitor-on').addEventListener('click', () => setProfileMonitoring(true));
+    $('#live-monitor-off').addEventListener('click', () => setProfileMonitoring(false));
+    $('#btn-save-scan-permissions').addEventListener('click', saveScanPermissions);
+    $('#btn-revoke-scan-permissions').addEventListener('click', revokeScanPermissions);
+    PERMISSION_GUARDS.forEach((guard) => {
+      $(guard.input).addEventListener('change', () => {
+        const selected = PERMISSION_GUARDS.some((item) => $(item.input).checked);
+        const button = $('#btn-save-scan-permissions');
+        button.disabled = !selected;
+        button.textContent = selected
+          ? 'Grant permission & start selected guards'
+          : 'Select at least one guard';
+      });
+    });
 
     document.addEventListener('click', (e) => {
       const g = e.target.closest('[data-goto]');
-      if (g) go(g.dataset.goto);
+      if (g) {
+        go(g.dataset.goto);
+        if (g.dataset.scrollTo) {
+          requestAnimationFrame(() => {
+            $(g.dataset.scrollTo)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
+      }
 
       const row = e.target.closest('.scan-row');
       if (row && row.dataset.scan) openScan(row.dataset.scan);
@@ -885,12 +1628,10 @@ Harsha`,
         const card = fb.closest('[data-fb]');
         sendFeedback(card.dataset.fb, fb.dataset.verdict, card);
       }
-      if (e.target.closest('#btn-open-consent') || e.target.closest('#btn-edit-consent')
-          || e.target.closest('[data-open-consent]')) {
-        openConsent();
-      }
     });
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeModal(); closeMobileNav(); }
+    });
 
     $$('#scan-tabs button').forEach((b) => b.addEventListener('click', () => {
       $$('#scan-tabs button').forEach((x) => x.classList.toggle('active', x === b));
@@ -916,6 +1657,40 @@ Harsha`,
       if (!t) return toast('Nothing to scan', 'Paste a message first');
       run($('#scan-result'), () => API.scanText(t), 'Analysing message…');
     });
+    $('#document-file').addEventListener('change', (event) => {
+      state.documentFile = event.target.files?.[0] || null;
+      $('#btn-scan-document').disabled = !state.documentFile;
+    });
+    $('#btn-scan-document').addEventListener('click', async () => {
+      const file = state.documentFile;
+      if (!file) return toast('Choose a document', 'Select a supported text-based file first.');
+      if (!/\.(txt|eml|md|csv|html?)$/i.test(file.name)) {
+        return toast('Unsupported document', 'Use a TXT, EML, MD, CSV, or HTML file.');
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return toast('Document is too large', 'Choose a text-based file smaller than 5 MB.');
+      }
+      try {
+        const text = (await file.text()).slice(0, 50000);
+        if (!text.trim()) return toast('Document is empty', 'Choose a file containing readable text.');
+        run($('#scan-result'), () => API.scanText(text, file.name), 'Analysing document text…');
+      } catch (error) {
+        toast('Could not read document', error.message || 'Choose a readable text-based file.', 'err');
+      }
+    });
+    $('#btn-scan-url').addEventListener('click', () => {
+      const value = $('#url-scan-input').value.trim();
+      if (!value) return toast('Enter a website URL', 'Paste the address you want to check.');
+      let url;
+      try { url = new URL(value); } catch (_) {
+        return toast('Invalid URL', 'Enter a complete address such as https://example.com.');
+      }
+      if (!['http:', 'https:'].includes(url.protocol)) {
+        return toast('Unsupported URL', 'Only http and https addresses can be checked.');
+      }
+      run($('#scan-result'), () => API.scanText(url.href, 'Website URL check'),
+        'Checking URL indicators without visiting the website…');
+    });
     wireDrop($('#drop-voice'), 'voice', '#btn-scan-voice');
     wireDrop($('#drop-video'), 'video', '#btn-scan-video');
     wireDrop($('#drop-multi-audio'), 'multiAudio');
@@ -937,38 +1712,38 @@ Harsha`,
       }), 'Running all three detection layers and fusing into SEPS…');
     });
 
-    $('#btn-save-key').addEventListener('click', saveKey);
-    $('#btn-test-key').addEventListener('click', (e) => testKey({
-      key: $('#key-secret').value,
-    }, e.target));
+    $('#profile-link-channel').addEventListener('change', updateProfileLinkFields);
+    $('#btn-profile-link-send').addEventListener('click', sendProfileLinkCode);
+    $('#btn-profile-link-verify').addEventListener('click', verifyProfileLink);
+    $('#btn-profile-link-cancel').addEventListener('click', cancelProfileLink);
+    $('#btn-save-security-question').addEventListener('click', saveSecurityQuestion);
+    $('#btn-profile-logout-all').addEventListener('click', signOutEverywhere);
 
-    $('#keys-list').addEventListener('click', async (e) => {
-      const row = e.target.closest('[data-key]');
-      if (!row) return;
-      const id = row.dataset.key;
-      try {
-        if (e.target.matches('[data-key-default]')) {
-          await API.updateKey(id, { make_default: true });
-          await loadKeys(); Assistant.refresh();
-        } else if (e.target.matches('[data-key-test]')) {
-          await testKey({ key_id: id }, e.target);
-        } else if (e.target.matches('[data-key-del]')) {
-          if (!confirm('Remove this API key?')) return;
-          await API.deleteKey(id);
-          await loadKeys(); Assistant.refresh();
-          toast('Key removed', 'It has been deleted from this device', 'ok');
-        }
-      } catch (err) { toast('Could not update key', err.message, 'err'); }
+    ['f-kind', 'f-level', 'f-source'].forEach((selector) =>
+      $('#' + selector).addEventListener('change', () => renderHistory()));
+    $('#history-search').addEventListener('input', () => renderHistory());
+    $('#history-more').addEventListener('click', () => {
+      state.historyVisible += 25;
+      renderHistory();
     });
-
-    $('#f-level').addEventListener('change', loadHistory);
-    $('#f-source').addEventListener('change', loadHistory);
+    $('#live-history-source').addEventListener('change', loadLiveHistory);
+    $('#btn-prepare-report').addEventListener('click', prepareReport);
+    $('#btn-print-report').addEventListener('click', printReport);
+    $('#report-scan-select').addEventListener('change', () => {
+      state.reportRequest++;
+      state.reportPayload = null;
+      $('#report-preview').innerHTML = '';
+      $('#btn-prepare-report').disabled = !$('#report-scan-select').value;
+      $('#btn-prepare-report').textContent = 'Prepare report';
+      $('#btn-print-report').disabled = true;
+      $('#report-status').textContent = 'Prepare the selected scan to preview its report.';
+    });
+    $('#btn-support-guide').addEventListener('click', () =>
+      Assistant.ask('How do I use PhantomGuard?'));
     $('#btn-save-settings').addEventListener('click', saveSettings);
     $('#btn-revoke').addEventListener('click', revokePermission);
     $('#btn-logout-all').addEventListener('click', async () => {
-      if (!confirm('Sign out of every device?')) return;
-      try { await API.logoutAll(); } catch (_) {}
-      Auth.signOut();
+      await signOutEverywhere();
     });
 
     $('#btn-learn').addEventListener('click', async () => {
@@ -986,9 +1761,44 @@ Harsha`,
       } catch (e) { toast('Learning failed', e.message, 'err'); }
       finally { b.disabled = false; b.textContent = 'Run learning cycle now'; }
     });
+    $('#learning-quiz').addEventListener('click', (event) => {
+      const choice = event.target.closest('[data-quiz-correct]');
+      if (!choice) return;
+      const correct = choice.dataset.quizCorrect === 'true';
+      $$('#learning-quiz [data-quiz-correct]').forEach((option) => {
+        option.disabled = true;
+        if (option.dataset.quizCorrect === 'true') option.classList.add('correct');
+        else if (option === choice) option.classList.add('incorrect');
+      });
+      const feedback = $('#quiz-feedback');
+      feedback.textContent = correct
+        ? 'Correct. Verify through a trusted channel before taking action on an urgent request.'
+        : 'Not quite. A familiar voice can be imitated; call back using a number you already trust.';
+      feedback.className = `quiz-feedback ${correct ? 'good' : 'warning'}`;
+      $('#btn-quiz-retry').hidden = false;
+    });
+    $('#btn-quiz-retry').addEventListener('click', () => {
+      $$('#learning-quiz [data-quiz-correct]').forEach((option) => {
+        option.disabled = false;
+        option.classList.remove('correct', 'incorrect');
+      });
+      const feedback = $('#quiz-feedback');
+      feedback.textContent = 'Choose an answer to see why verification matters.';
+      feedback.className = 'quiz-feedback muted';
+      $('#btn-quiz-retry').hidden = true;
+    });
   }
 
   function onSignedIn(user) {
+    if (state.user?.id && state.user.id !== user.id) {
+      state.historyEntries = null;
+      state.historyRequest++;
+      state.liveHistoryLoaded = false;
+      state.liveHistoryRequest++;
+      state.reportPayload = null;
+      state.reportScans = [];
+      state.reportRequest++;
+    }
     state.user = user;
     wireApp();
     Assistant.mount();
@@ -1002,9 +1812,8 @@ Harsha`,
       el.lastElementChild.textContent = s === 'live' ? 'connected' : 'reconnecting…';
     });
     const hash = (location.hash || '#portal').slice(1);
-    go(['portal', 'profile', 'scan', 'live', 'history', 'analytics', 'learning', 'settings']
-      .includes(hash) ? hash : 'portal');
-    setInterval(() => { if (state.route === 'portal') loadPortal(); }, 30000);
+    go(Object.prototype.hasOwnProperty.call(ROUTES, hash) ? hash : 'portal');
+    setInterval(() => { if (state.view === 'portal') loadPortal(); }, 30000);
   }
 
   function init() {
@@ -1013,8 +1822,8 @@ Harsha`,
   }
 
   return { init, go, toast, openScan, refreshAfterScan: () => {
-    if (state.route === 'portal') loadPortal();
-    if (state.route === 'history') loadHistory();
+    if (state.view === 'portal') loadPortal();
+    if (state.view === 'history') loadHistory();
   } };
 })();
 

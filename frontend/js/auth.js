@@ -40,6 +40,7 @@ const Auth = (() => {
   function renderModeNote() {
     const el = $('#auth-mode-note');
     if (!el) return;
+    el.hidden = false;
     const cfg = state.config;
     if (!cfg) { el.textContent = ''; return; }
     const sms = state.channel === 'sms';
@@ -49,11 +50,14 @@ const Auth = (() => {
         : 'Codes are sent to your inbox.';
       return;
     }
-    const missing = sms
-      ? (cfg.sms_missing?.length ? cfg.sms_missing : ['PG_SMS_PROVIDER'])
-      : (cfg.smtp_missing?.length ? cfg.smtp_missing : ['PG_SMTP_*']);
+    if (sms) {
+      el.textContent = '';
+      el.hidden = true;
+      return;
+    }
+    const missing = cfg.smtp_missing?.length ? cfg.smtp_missing : ['PG_SMTP_*'];
     el.textContent =
-      `No ${sms ? 'SMS gateway' : 'mail server'} is configured yet. Set ` +
+      'No mail server is configured yet. Set ' +
       `${missing.join(', ')} for real delivery. Development codes appear only ` +
       'on localhost when enabled.';
   }
@@ -73,6 +77,9 @@ const Auth = (() => {
     if (name === 'email') {
       const input = state.channel === 'sms' ? $('#auth-phone') : $('#auth-email');
       setTimeout(() => input?.focus(), 60);
+    }
+    if (name === 'security') {
+      setTimeout(() => $('#security-identifier').focus(), 60);
     }
     if (name === 'code') setTimeout(() => $$('#otp-row input')[0]?.focus(), 60);
   }
@@ -182,6 +189,41 @@ const Auth = (() => {
       clearOtp();
       fail(e.message);
     }
+  }
+
+  async function securityLogin() {
+    const destination = $('#security-identifier').value.trim();
+    const questionId = $('#security-question').value;
+    const answer = $('#security-answer').value;
+    if (!destination) return fail('Enter your email address or mobile number.');
+    if (!questionId) return fail('Choose the security question you saved in Profile.');
+    if (!answer) return fail('Enter your security answer.');
+
+    const button = $('#btn-security-login');
+    button.disabled = true;
+    button.textContent = 'Signing in…';
+    try {
+      const result = await API.securityLogin(destination, questionId, answer);
+      API.setToken(result.token);
+      $('#security-answer').value = '';
+      state.user = result.user;
+      await afterSignIn(result.user);
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Sign in without a code';
+    }
+  }
+
+  function renderSecurityQuestions() {
+    const select = $('#security-question');
+    const questions = state.config?.security_questions || [];
+    select.replaceChildren(new Option('Choose the question you saved', ''));
+    questions.forEach((question) => {
+      select.add(new Option(question.label, question.id));
+    });
+    $('#btn-show-security').closest('.auth-security-option').hidden = !questions.length;
   }
 
   /* ------------------------------------------------------------------ */
@@ -306,9 +348,17 @@ const Auth = (() => {
     // Arrow wrappers on purpose: passing these functions directly hands them
     // the click Event as their first argument.
     $('#btn-send-code').addEventListener('click', () => sendCode());
+    $('#btn-show-security').addEventListener('click', () => step('security'));
+    $('#auth-security-back').addEventListener('click', () => step('email'));
+    $('#btn-security-login').addEventListener('click', securityLogin);
     ['#auth-email', '#auth-phone'].forEach((sel) => {
       $(sel).addEventListener('keydown', (e) => {
         if (e.key === 'Enter') sendCode();
+      });
+    });
+    ['#security-identifier', '#security-answer'].forEach((sel) => {
+      $(sel).addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') securityLogin();
       });
     });
     $$('#auth-tabs .auth-tab').forEach((b) => {
@@ -324,6 +374,7 @@ const Auth = (() => {
     API.onUnauthorized(() => { showScreen('gate'); step('email'); });
 
     try { state.config = await API.authConfig(); } catch (_) {}
+    renderSecurityQuestions();
     if (state.config) {
       const cc = state.config.default_country_code;
       if (cc) {

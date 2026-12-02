@@ -44,9 +44,9 @@ from fastapi.responses import (  # noqa: E402
 )
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-from assistant import agent as assistant  # noqa: E402
 from assistant import providers as llm  # noqa: E402
 from assistant import vault  # noqa: E402
+from assistant import website_faq  # noqa: E402
 from auth import mailer  # noqa: E402
 from auth import service as auth  # noqa: E402
 from auth import sms  # noqa: E402
@@ -230,6 +230,10 @@ async def auth_config():
         "sms_missing": text["missing"],
         "sms_provider": text["provider"],
         "default_country_code": auth.default_country_code(),
+        "security_questions": [
+            {"id": question_id, "label": label}
+            for question_id, label in auth.SECURITY_QUESTIONS.items()
+        ],
         # The code is echoed per channel, so configuring email does not stop a
         # phone sign-in working on a laptop with no SMS gateway.
         "dev_echo": DEV_ECHO and not (mail["configured"] and text["configured"]),
@@ -287,6 +291,32 @@ async def verify_code(request: Request, payload: dict = Body(...)):
     return result
 
 
+@app.post("/api/auth/security-login")
+async def security_login(request: Request, payload: dict = Body(...)):
+    raw, channel = _destination_of(payload)
+    try:
+        return await in_thread(
+            auth.verify_security_answer, raw, channel,
+            payload.get("question_id", ""), payload.get("answer", ""),
+            client_ip(request), request.headers.get("user-agent", ""),
+        )
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
+@app.post("/api/auth/security-question")
+async def set_security_question(payload: dict = Body(...),
+                                user: dict = Depends(require_user)):
+    try:
+        fresh = await in_thread(
+            auth.set_security_question, user["id"],
+            payload.get("question_id", ""), payload.get("answer", ""),
+        )
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.message)
+    return {"ok": True, "user": auth.public_user(fresh)}
+
+
 @app.post("/api/auth/link")
 async def link_identifier(request: Request, payload: dict = Body(...),
                           user: dict = Depends(require_user)):
@@ -306,7 +336,9 @@ async def link_identifier(request: Request, payload: dict = Body(...),
             delivery = await in_thread(sender, dest, new_code, info["expires_in"])
             out: dict[str, Any] = {"ok": True, "stage": "code_sent",
                                    "channel": chan, "masked": info["masked"],
-                                   "delivery": delivery["mode"]}
+                                   "delivery": delivery["mode"],
+                                   "delivered": delivery["delivered"],
+                                   "note": delivery.get("note")}
             live = sms.is_configured() if chan == "sms" else mailer.is_configured()
             if DEV_ECHO and not live:
                 out["dev_code"] = new_code
@@ -404,21 +436,24 @@ async def grant_consent(payload: dict = Body(...), user: dict = Depends(require_
         cfg = {"clipboard": {"enabled": False}, "folder": {"enabled": False},
                "email": {"enabled": False}}
     else:
-        # The button says "turn on protection", so it turns it on — granting
-        # permission and then leaving every watcher idle would be a lie.
+        email_config = current.get("email") or {}
+        inbox_password = (
+            await in_thread(vault.imap_password, user["id"]) if record["inbox"] else None
+        )
+        inbox_ready = bool(
+            email_config.get("host") and email_config.get("user") and inbox_password
+        )
         cfg = {
             "clipboard": {"enabled": bool(record["clipboard"])},
             "folder": {"enabled": bool(record["folders"])},
-            # Inbox Guard cannot start without a mailbox, so permission is
-            # recorded but the watcher waits for credentials in Settings.
-            "email": {"enabled": False},
+            "email": {"enabled": bool(record["inbox"] and inbox_ready)},
             "learning": {"enabled": bool(record["learning"])},
         }
         if record["folders"] and not (current.get("folder", {}).get("paths")):
             cfg["folder"]["paths"] = DEFAULT_WATCH_FOLDERS
             notes.append("Folder Guard is watching " + ", ".join(DEFAULT_WATCH_FOLDERS)
                          + " — change this in Settings.")
-        if record["inbox"]:
+        if record["inbox"] and not inbox_ready:
             notes.append("Inbox Guard is allowed but needs your IMAP details before "
                          "it can start. Add them in Settings.")
 
@@ -535,7 +570,10 @@ async def scan_multi(
 async def history(limit: int = Query(50, le=200), offset: int = 0,
                   level: str | None = None, source: str | None = None,
                   user: dict = Depends(require_user)):
-    rows = await in_thread(store.list_scans, limit, offset, level, source, user["id"])
+    rows = await in_thread(
+        store.list_scans, limit, offset, level, source, user["id"],
+        store.history_cutoff(),
+    )
     for r in rows:  # trim heavy blobs out of list responses
         p = r.get("payload") or {}
         for mod in ("voice", "video"):
@@ -577,6 +615,7 @@ async def stats(scope: str = Query("me", pattern="^(me|device)$"),
 @app.get("/api/events")
 async def events(limit: int = Query(100, le=500), since: float | None = None,
                  user: dict = Depends(require_user)):
+    since = store.retained_history_since(since)
     return {"events": await in_thread(store.list_events, limit, since)}
 
 
@@ -626,7 +665,7 @@ async def set_monitor_config(payload: dict = Body(...),
 @app.post("/api/monitor/start")
 async def monitor_start(user: dict = Depends(require_user)):
     require_consent(user)
-    return await in_thread(get_agent().start)
+    return await in_thread(get_agent().start, user["id"])
 
 
 @app.post("/api/monitor/stop")
@@ -705,38 +744,31 @@ async def list_keys(user: dict = Depends(require_user)):
 
 @app.post("/api/keys")
 async def add_key(payload: dict = Body(...), user: dict = Depends(require_user)):
-    secret = payload.get("key") or ""
-    secret = secret.strip()
-    if not secret:
-        raise HTTPException(400, "Enter an API key.")
-
+    try:
+        secret = llm.clean_api_key(payload.get("key") or "")
+    except llm.ProviderError as exc:
+        raise HTTPException(400, str(exc))
     provider = (payload.get("provider") or "").strip()
     inferred = llm.inferred_provider(secret)
-    if inferred:
-        provider = inferred
-    candidates = [provider] if provider in llm.PROVIDERS else llm.detect_provider(secret)
-    result = None
-    for candidate in candidates:
-        spec = llm.resolve(candidate)
-        if not spec["needs_key"]:
-            continue
-        tested = await in_thread(llm.test_key, candidate, secret, spec["default_model"])
-        if tested["ok"]:
-            provider = candidate
-            result = tested
-            break
-
-    if result is None:
-        errors = tested["error"] if 'tested' in locals() else "Key not accepted"
-        if inferred:
-            label = llm.resolve(inferred)["label"]
-            raise HTTPException(400, f"Could not verify the {label} API key. {errors}")
-        raise HTTPException(400, f"Could not match this API key to a provider. {errors}")
-
+    if not provider:
+        provider = inferred or ""
+    if provider not in llm.PROVIDERS or not llm.resolve(provider)["needs_key"]:
+        raise HTTPException(
+            400, "Choose the provider that issued this API key before verifying it."
+        )
+    try:
+        llm.validate_key_format(provider, secret)
+    except llm.ProviderError as exc:
+        raise HTTPException(400, str(exc))
+    result = await in_thread(llm.test_key, provider, secret)
+    error = str(result.get("error") or "")
+    if not result["ok"] and llm.is_invalid_key_error(result):
+        raise HTTPException(
+            400, f"Could not verify the {llm.resolve(provider)['label']} key. "
+            f"{error}"
+        )
     spec = llm.resolve(provider)
-    model = spec["default_model"]
-    if payload.get("verify", True):
-        pass
+    model = result.get("model") or spec["default_model"]
 
     try:
         saved = await in_thread(
@@ -746,7 +778,14 @@ async def add_key(payload: dict = Body(...), user: dict = Depends(require_user))
         )
     except vault.VaultError as exc:
         raise HTTPException(400, str(exc))
-    return {"ok": True, "key": saved}
+    if not result["ok"] and result.get("error"):
+        await in_thread(vault.touch, saved["id"], result["error"])
+    return {
+        "ok": True,
+        "verified": bool(result["ok"]),
+        "warning": result.get("error"),
+        "key": saved,
+    }
 
 
 @app.post("/api/keys/test")
@@ -758,28 +797,26 @@ async def test_key(payload: dict = Body(...), user: dict = Depends(require_user)
         if not row or row["user_id"] != user["id"]:
             raise HTTPException(404, "Key not found")
         secret = await in_thread(vault.reveal, row)
-        provider = llm.inferred_provider(secret) or row["provider"]
-        return await in_thread(llm.test_key, provider, secret,
+        return await in_thread(llm.test_key, row["provider"], secret,
                                payload.get("model") or row.get("model"))
     provider = (payload.get("provider") or "").strip()
-    secret = (payload.get("key") or "").strip()
-    if not secret:
-        raise HTTPException(400, "Enter an API key.")
+    try:
+        secret = llm.clean_api_key(payload.get("key") or "")
+    except llm.ProviderError as exc:
+        raise HTTPException(400, str(exc))
     inferred = llm.inferred_provider(secret)
-    if inferred:
-        provider = inferred
-    candidates = [provider] if provider in llm.PROVIDERS else llm.detect_provider(secret)
-    for candidate in candidates:
-        spec = llm.resolve(candidate)
-        if not spec["needs_key"]:
-            continue
-        result = await in_thread(llm.test_key, candidate, secret, spec["default_model"])
-        if result["ok"]:
-            return result
-    return result if 'result' in locals() else {
-        "ok": False, "provider": "unknown", "model": "automatic",
-        "error": "Could not match this API key to a provider.",
-    }
+    if not provider:
+        provider = inferred or ""
+    if provider not in llm.PROVIDERS or not llm.resolve(provider)["needs_key"]:
+        raise HTTPException(
+            400, "Choose the provider that issued this API key before testing it."
+        )
+    try:
+        llm.validate_key_format(provider, secret)
+    except llm.ProviderError as exc:
+        return {"ok": False, "provider": provider,
+                "model": llm.resolve(provider)["default_model"], "error": str(exc)}
+    return await in_thread(llm.test_key, provider, secret)
 
 
 @app.patch("/api/keys/{key_id}")
@@ -807,71 +844,32 @@ async def delete_key(key_id: str, user: dict = Depends(require_user)):
 # ==========================================================================
 @app.get("/api/assistant/status")
 async def assistant_status(user: dict = Depends(require_user)):
-    row = await in_thread(vault.default_key, user["id"])
-    environment_keys = await in_thread(llm.environment_keys)
-    environment_ready = bool(environment_keys)
-    ollama_ready = any(
-        key["provider"] == "ollama"
-        for key in await in_thread(vault.list_keys, user["id"])
-    )
-    ready = row is not None or environment_ready or ollama_ready
-    if row is None and environment_ready:
-        env_provider = next(iter(environment_keys))
-        env_spec = llm.resolve(env_provider)
-        status_provider = env_provider
-        status_model = env_spec["default_model"]
-        status_label = env_spec["label"]
-    elif row is None and ollama_ready:
-        env_provider = "ollama"
-        env_spec = llm.resolve(env_provider)
-        status_provider = env_provider
-        status_model = env_spec["default_model"]
-        status_label = env_spec["label"]
-    else:
-        status_provider = row["provider"] if row else None
-        status_model = row.get("model") if row else None
-        status_label = row.get("label") if row else None
     return {
-        "ready": ready,
-        "provider": status_provider,
-        "model": status_model,
-        "label": status_label,
+        "ready": True,
+        "provider": "local",
+        "model": f"{website_faq.FAQ_COUNT} FAQ question variants",
+        "label": "PhantomGuard website guide",
+        "faq_count": website_faq.FAQ_COUNT,
         "encryption": vault.available(),
-        "suggestions": assistant.SUGGESTIONS,
+        "suggestions": website_faq.SUGGESTIONS,
     }
 
 
 @app.post("/api/assistant/chat")
 async def assistant_chat(payload: dict = Body(...), user: dict = Depends(require_user)):
-    """Server-sent events. The reply streams token by token; a 'scan' event
-    arrives first when PhantomGuard analysed something the user pasted."""
-    message = (payload.get("message") or "").strip()
+    """Stream a grounded answer from the local PhantomGuard website FAQ."""
+    message = payload.get("message")
+    if not isinstance(message, str):
+        raise HTTPException(400, "message must be a string")
+    message = message.strip()
     if not message:
         raise HTTPException(400, "message is required")
-    history = payload.get("history") or []
-    scan_id = payload.get("scan_id")
-    provider = payload.get("provider")
+    response = website_faq.answer(message)
 
     async def events():
-        q: asyncio.Queue = asyncio.Queue()
-        loop = asyncio.get_running_loop()
-
-        def produce():
-            try:
-                for ev in assistant.chat(user, message, history, scan_id, provider):
-                    loop.call_soon_threadsafe(q.put_nowait, ev)
-            except Exception as exc:  # never hang the stream on an unexpected error
-                loop.call_soon_threadsafe(
-                    q.put_nowait, {"type": "error", "message": str(exc)})
-            finally:
-                loop.call_soon_threadsafe(q.put_nowait, None)
-
-        loop.run_in_executor(None, produce)
-        while True:
-            ev = await q.get()
-            if ev is None:
-                break
-            yield f"data: {json.dumps(ev)}\n\n"
+        for piece in website_faq.answer_chunks(response):
+            yield f"data: {json.dumps({'type': 'delta', 'text': piece})}\n\n"
+        yield f"data: {json.dumps({'type': 'done', 'provider': 'local'})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",

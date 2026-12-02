@@ -11,9 +11,9 @@ repository:
     PG_SMTP_FROM      "PhantomGuard <you@gmail.com>"   (defaults to PG_SMTP_USER)
     PG_SMTP_TLS       1 to force STARTTLS (default when port is 587)
 
-When SMTP is not configured the mailer falls back to DEV MODE: the code is
-printed to the server console so the system is usable immediately. Dev mode is
-reported honestly in every response so nobody mistakes it for real delivery.
+When SMTP is not configured, delivery is reported as unavailable. A code is
+printed only for explicit local development with PG_DEV_SHOW_CODE=1; hosted
+deployments never log or echo an email code.
 """
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ import os
 import smtplib
 import ssl
 from email.message import EmailMessage
+
+from .service import dev_code_echo_enabled
 
 
 def is_configured() -> bool:
@@ -30,11 +32,18 @@ def is_configured() -> bool:
 def config_summary() -> dict:
     required = ("PG_SMTP_HOST", "PG_SMTP_USER", "PG_SMTP_PASS")
     missing = [key for key in required if not (os.environ.get(key) or "").strip()]
+    try:
+        port = int(os.environ.get("PG_SMTP_PORT", "587"))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        port = None
+        missing.append("PG_SMTP_PORT (must be between 1 and 65535)")
     return {
         "configured": not missing,
         "missing": missing,
         "host": (os.environ.get("PG_SMTP_HOST") or "").strip() or None,
-        "port": int(os.environ.get("PG_SMTP_PORT", "587")),
+        "port": port,
         "from": (os.environ.get("PG_SMTP_FROM") or
                  os.environ.get("PG_SMTP_USER") or "").strip() or None,
         "mode": "smtp" if not missing else "dev-console",
@@ -122,20 +131,30 @@ def send_mail(to_email: str, subject: str, text: str,
 def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
     """Deliver a one-time code. Returns {'delivered': bool, 'mode': str, ...}."""
     ttl_minutes = max(1, ttl_seconds // 60)
+    show_code = dev_code_echo_enabled()
 
     def console(reason: str) -> None:
-        print("\n" + "=" * 58)
-        print(f"  PhantomGuard — SIGN-IN CODE ({reason})")
-        print(f"  to:   {to_email}")
-        print(f"  code: {code}")
-        print(f"  valid for {ttl_minutes} minutes")
-        print("=" * 58 + "\n", flush=True)
+        if show_code:
+            print("\n" + "=" * 58)
+            print(f"  PhantomGuard — SIGN-IN CODE ({reason})")
+            print(f"  to:   {to_email}")
+            print(f"  code: {code}")
+            print(f"  valid for {ttl_minutes} minutes")
+            print("=" * 58 + "\n", flush=True)
+        else:
+            print(f"[mailer] {reason}; code and recipient were not logged",
+                  flush=True)
 
     if not is_configured():
-        console("dev mode, SMTP not configured")
+        if show_code:
+            console("dev mode, SMTP not configured")
         return {"delivered": False, "mode": "dev-console",
-                "note": "SMTP is not configured — the code was printed to the "
-                        "server console. Set PG_SMTP_* to send real email."}
+                "note": ("SMTP is not configured — the code is shown only in "
+                         "local development. Set PG_SMTP_* to send real email."
+                         if show_code else
+                         "SMTP is not configured, and the code was not logged. "
+                         "Set PG_SMTP_HOST, PG_SMTP_USER, and PG_SMTP_PASS to "
+                         "send real email.")}
 
     text, html = _body(code, ttl_minutes)
     result = send_mail(to_email, f"{code} is your PhantomGuard sign-in code",
@@ -143,8 +162,12 @@ def send_code(to_email: str, code: str, ttl_seconds: int = 600) -> dict:
     if result["delivered"]:
         return result
 
-    console("SMTP failed, console fallback")
+    console("SMTP delivery failed")
     return {"delivered": False, "mode": "smtp-failed",
             "error": result.get("error"),
-            "note": "Email delivery failed — the code was printed to the "
-                    "server console. Check the PG_SMTP_* settings."}
+            "note": ("Email delivery failed — the code is shown only in local "
+                     "development. Check the PG_SMTP_* settings."
+                     if show_code else
+                     "Email delivery failed, and the code was not logged. "
+                     "Check the Gmail app password, SMTP settings, and provider "
+                     "delivery limits.")}

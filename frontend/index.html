@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Review suspicious messages, call recordings and video for social-engineering signals.">
-<meta name="theme-color" content="#f4f6f7">
+<meta name="theme-color" content="#07141e">
 <title>PhantomGuard | Social Engineering Defense</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/css/style.css">
@@ -19,7 +19,7 @@
 <div id="gate" hidden>
 
   <div class="gate-inner">
-    <div class="gate-left">
+    <header class="landing-nav">
       <a class="brand big" href="/" aria-label="PhantomGuard home">
         <div class="brand-mark"><span></span></div>
         <div class="brand-text">
@@ -27,15 +27,27 @@
           <small>Social Engineering Defense</small>
         </div>
       </a>
+      <nav aria-label="Main navigation">
+        <a href="#gate-layers">Protection layers</a>
+        <a href="/privacy.html">Privacy</a>
+        <a class="nav-signin" href="#auth-card">Sign in <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
 
+    <div class="gate-left">
       <p class="hero-kicker">TEXT · VOICE · VIDEO ANALYSIS</p>
-      <h1>Review suspicious messages, calls and video before you respond.</h1>
+      <h1>Check the signal <span class="hero-accent">before you respond.</span></h1>
 
       <p class="gate-lede">PhantomGuard checks messages, call recordings and video for
         social-engineering and manipulation signals. Each scan returns a risk score and
         the indicators behind it.</p>
 
-      <div class="gate-layers">
+      <div class="gate-actions">
+        <a class="btn primary" href="#auth-card">Start protecting <span aria-hidden="true">↗</span></a>
+        <a class="gate-text-link" href="#gate-layers">Explore the layers <span aria-hidden="true">↓</span></a>
+      </div>
+
+      <div class="gate-layers" id="gate-layers">
         <div class="gl"><span class="gl-ico" aria-hidden="true">01</span>
           <div><strong>Text</strong><small id="gl-text">Manipulation and URL checks</small></div></div>
         <div class="gl"><span class="gl-ico" aria-hidden="true">02</span>
@@ -46,8 +58,93 @@
 
       <div class="gate-trust">
         <span>Monitoring starts only after permission.</span>
-        <span>AI assistant use is optional and sends content to your selected provider.</span>
+        <span>The website guide runs locally and does not need an AI provider key.</span>
       </div>
+    </div>
+
+    <div class="gate-art" aria-hidden="true">
+      <div class="art-label"><span class="art-pulse"></span> MULTI-MODAL PROTECTION <span>01 — 03</span></div>
+      <svg class="iso-illustration" viewBox="0 0 720 540" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="iso-top" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#122b38"/>
+            <stop offset="1" stop-color="#0a1823"/>
+          </linearGradient>
+          <linearGradient id="iso-side" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#133244"/>
+            <stop offset="1" stop-color="#07111b"/>
+          </linearGradient>
+          <linearGradient id="iso-card" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#183849"/>
+            <stop offset="1" stop-color="#0b1c29"/>
+          </linearGradient>
+          <linearGradient id="iso-warm" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#ff765f"/>
+            <stop offset="1" stop-color="#ffbf59"/>
+          </linearGradient>
+          <radialGradient id="iso-orb" cx="30%" cy="24%" r="80%">
+            <stop stop-color="#ffd37a"/>
+            <stop offset=".35" stop-color="#ff805f"/>
+            <stop offset="1" stop-color="#572d45"/>
+          </radialGradient>
+          <filter id="iso-shadow" x="-30%" y="-30%" width="160%" height="180%">
+            <feDropShadow dx="0" dy="25" stdDeviation="18" flood-color="#02080e" flood-opacity=".5"/>
+          </filter>
+          <filter id="iso-glow" x="-100%" y="-100%" width="300%" height="300%">
+            <feGaussianBlur stdDeviation="18"/>
+          </filter>
+        </defs>
+
+        <ellipse cx="372" cy="414" rx="250" ry="61" fill="#ff674d" opacity=".16" filter="url(#iso-glow)"/>
+        <path d="M75 283 370 126 651 268 355 431Z" fill="#07131e" opacity=".65"/>
+        <g filter="url(#iso-shadow)">
+          <path d="m75 256 296 158v37L75 293Z" fill="url(#iso-side)"/>
+          <path d="m371 414 280-149v37L371 451Z" fill="#10212c"/>
+          <path d="m75 256 296-157 280 141-280 174Z" fill="url(#iso-top)" stroke="#ff9a64" stroke-opacity=".62" stroke-width="2"/>
+          <path d="m105 255 266-141 249 126-249 148Z" fill="#0b1c28" stroke="#68818a" stroke-opacity=".36"/>
+        </g>
+
+        <g>
+          <path d="m205 223 160-85 166 84-160 86Z" fill="url(#iso-card)" stroke="#ff9c6c" stroke-opacity=".74" stroke-width="2"/>
+          <path d="m205 223 166 85v17l-166-84Z" fill="#0d2230"/>
+          <path d="m371 308 160-86v17l-160 86Z" fill="#152b38"/>
+          <path d="m245 222 75-40 83 42-75 40Z" fill="#f3a56d" opacity=".17" stroke="#ffb16e" stroke-opacity=".8"/>
+          <path d="m266 222 54-29 38 19-54 29Z" fill="url(#iso-warm)" opacity=".9"/>
+          <path d="m385 204 91-48 20 10-91 48Z" fill="#eaf4f5" opacity=".72"/>
+          <path d="m403 222 69-37 16 8-69 37Z" fill="#9eb2b8" opacity=".48"/>
+          <path d="m421 239 49-26 16 8-49 26Z" fill="#9eb2b8" opacity=".31"/>
+          <circle cx="488" cy="177" r="13" fill="#ffb76c"/>
+          <circle cx="488" cy="177" r="22" fill="none" stroke="#ffb76c" stroke-opacity=".3"/>
+        </g>
+
+        <g>
+          <path d="m117 268 77-41 94 48-77 42Z" fill="#132c3b" stroke="#77919a" stroke-opacity=".44"/>
+          <path d="m141 268 26-14 40 20-26 14Z" fill="none" stroke="#ff9d67" stroke-width="3"/>
+          <path d="m151 271 14-8v13l-14 8Z" fill="#ffad6e"/>
+          <path d="m221 256 35 18-34 18-36-18Z" fill="#172f3d"/>
+          <path d="m211 268 25-13" stroke="#a9bec3" stroke-opacity=".62" stroke-width="4" stroke-linecap="round"/>
+          <path d="m222 277 16-9" stroke="#a9bec3" stroke-opacity=".36" stroke-width="4" stroke-linecap="round"/>
+        </g>
+
+        <g>
+          <path d="m305 318 84-45 103 52-84 45Z" fill="#102634" stroke="#ffbd6d" stroke-opacity=".62"/>
+          <path d="m331 321 31-17 42 21-31 17Z" fill="#ffab61" opacity=".2" stroke="#ffc173"/>
+          <path d="m348 325 14-8 19 10-14 8Z" fill="#ffc16b"/>
+          <path d="m398 307 54 28" stroke="#b3c2c6" stroke-opacity=".65" stroke-width="5" stroke-linecap="round"/>
+          <path d="m397 321 38 20" stroke="#b3c2c6" stroke-opacity=".36" stroke-width="5" stroke-linecap="round"/>
+        </g>
+
+        <g transform="translate(508 314)">
+          <circle r="54" fill="#ff755f" opacity=".17"/>
+          <circle r="39" fill="url(#iso-orb)" stroke="#ffd28a" stroke-opacity=".78" stroke-width="2"/>
+          <path d="m0-19 18 8v14c0 12-8 20-18 25-10-5-18-13-18-25v-14Z" fill="#0e2632" stroke="#fff0cf" stroke-width="2"/>
+          <path d="m-8 2 6 6 12-14" fill="none" stroke="#ffd07d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <circle cx="170" cy="164" r="5" fill="#ffb86d"/>
+        <circle cx="576" cy="239" r="4" fill="#ff8d65"/>
+        <path d="m144 349 18-10m4 15 11-6m382-147 13-7" stroke="#ffb86d" stroke-opacity=".8" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <div class="art-caption"><strong>One clear signal.</strong><span>Text · Voice · Video</span></div>
     </div>
 
     <!-- ---------------- auth panel ---------------- -->
@@ -79,6 +176,39 @@
           </label>
           <button class="btn primary block" id="btn-send-code">Text me a sign-in code</button>
           <div class="auth-note" id="auth-mode-note"></div>
+          <div class="auth-security-option">
+            <span>Already set up question sign-in?</span>
+            <button type="button" class="linkish" id="btn-show-security">
+              Use your security question
+            </button>
+          </div>
+        </div>
+
+        <div class="auth-step" data-step="security" hidden>
+          <button type="button" class="auth-back" id="auth-security-back">
+            Use a one-time code instead
+          </button>
+          <h2>Sign in with your security question</h2>
+          <p class="muted">Use the same account identifier, question, and answer you saved in your Profile.</p>
+          <label class="field"><span>Email or mobile number</span>
+            <input type="text" id="security-identifier" autocomplete="username"
+                   placeholder="you@example.com or +91 98765 43210" spellcheck="false">
+          </label>
+          <label class="field"><span>Your security question</span>
+            <select id="security-question">
+              <option value="">Choose the question you saved</option>
+            </select>
+          </label>
+          <label class="field"><span>Your answer</span>
+            <input type="password" id="security-answer" autocomplete="current-password"
+                   maxlength="256" placeholder="Enter your private answer">
+          </label>
+          <button type="button" class="btn primary block" id="btn-security-login">
+            Sign in without a code
+          </button>
+          <div class="auth-note">
+            This works only after setup in Profile. If you have not enrolled, use one-time-code sign-in.
+          </div>
         </div>
 
         <!-- step 2: code -->
@@ -173,6 +303,50 @@
       <a href="#history" data-route="history"><i data-ico="clock"></i>History</a>
       <a href="#analytics" data-route="analytics"><i data-ico="chart"></i>Analytics</a>
       <a href="#learning" data-route="learning"><i data-ico="brain"></i>Learning</a>
+      <details class="nav-group">
+        <summary><i data-ico="scan"></i><span>AI Detection</span></summary>
+        <div class="nav-group-links">
+          <a href="#text-message-detection" data-route="text-message-detection"><i data-ico="scan"></i><span>Text &amp; Message Detection</span></a>
+          <a href="#image-scam-detection" data-route="image-scam-detection"><i data-ico="scan"></i><span>Image Scam Detection</span></a>
+          <a href="#voice-scam-detection" data-route="voice-scam-detection"><i data-ico="scan"></i><span>Voice Scam Detection</span></a>
+          <a href="#video-deepfake-detection" data-route="video-deepfake-detection"><i data-ico="scan"></i><span>Video &amp; Deepfake Detection</span></a>
+          <a href="#document-scanner" data-route="document-scanner"><i data-ico="scan"></i><span>Document Scanner</span></a>
+          <a href="#website-url-scanner" data-route="website-url-scanner"><i data-ico="scan"></i><span>Website &amp; URL Scanner</span></a>
+        </div>
+      </details>
+      <details class="nav-group">
+        <summary><i data-ico="pulse"></i><span>Security Monitoring</span></summary>
+        <div class="nav-group-links">
+          <a href="#live-center" data-route="live-center"><i data-ico="pulse"></i><span>Live Monitoring Center</span></a>
+          <a href="#threat-alerts" data-route="threat-alerts"><i data-ico="pulse"></i><span>Real-Time Threat Alerts</span></a>
+          <a href="#agent-status" data-route="agent-status"><i data-ico="pulse"></i><span>Monitoring Agent Status</span></a>
+        </div>
+      </details>
+      <details class="nav-group">
+        <summary><i data-ico="chart"></i><span>Intelligence</span></summary>
+        <div class="nav-group-links">
+          <a href="#threat-analytics" data-route="threat-analytics"><i data-ico="chart"></i><span>Threat Analytics</span></a>
+          <a href="#ai-threat-intelligence" data-route="ai-threat-intelligence"><i data-ico="brain"></i><span>AI Threat Intelligence</span></a>
+          <a href="#scan-history" data-route="scan-history"><i data-ico="clock"></i><span>Scan History</span></a>
+          <a href="#threat-reports" data-route="threat-reports"><i data-ico="chart"></i><span>Threat Reports</span></a>
+        </div>
+      </details>
+      <details class="nav-group">
+        <summary><i data-ico="brain"></i><span>Resources</span></summary>
+        <div class="nav-group-links">
+          <a href="#learning-center" data-route="learning-center"><i data-ico="brain"></i><span>Security Learning Center</span></a>
+          <a href="#scam-tutorials" data-route="scam-tutorials"><i data-ico="brain"></i><span>Scam Awareness Tutorials</span></a>
+          <a href="#security-quiz" data-route="security-quiz"><i data-ico="brain"></i><span>Security Quiz</span></a>
+        </div>
+      </details>
+      <details class="nav-group">
+        <summary><i data-ico="cog"></i><span>Account</span></summary>
+        <div class="nav-group-links">
+          <a href="#profile-devices" data-route="profile-devices"><i data-ico="shield"></i><span>Profile &amp; Devices</span></a>
+          <a href="#settings-privacy" data-route="settings-privacy"><i data-ico="cog"></i><span>Settings &amp; Privacy</span></a>
+          <a href="#help-support" data-route="help-support"><i data-ico="brain"></i><span>Help &amp; Support</span></a>
+        </div>
+      </details>
     </nav>
 
     <div class="shield-status" id="shield-status">
@@ -208,6 +382,46 @@
       <section class="view" data-view="portal">
         <div class="portal-hero">
           <canvas id="portal-canvas"></canvas>
+          <div class="portal-art" aria-hidden="true">
+            <svg viewBox="0 0 360 260" role="presentation" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="portal-top" x1="0" y1="0" x2="1" y2="1">
+                  <stop stop-color="#ffb66c" stop-opacity=".85"/>
+                  <stop offset="1" stop-color="#f45f55" stop-opacity=".38"/>
+                </linearGradient>
+                <linearGradient id="portal-side" x1="0" y1="0" x2="1" y2="1">
+                  <stop stop-color="#f36a56" stop-opacity=".72"/>
+                  <stop offset="1" stop-color="#7c3445" stop-opacity=".48"/>
+                </linearGradient>
+                <linearGradient id="portal-card" x1="0" y1="0" x2="1" y2="1">
+                  <stop stop-color="#17354a" stop-opacity=".96"/>
+                  <stop offset="1" stop-color="#101c31" stop-opacity=".96"/>
+                </linearGradient>
+              </defs>
+              <path d="m28 158 143-83 160 91-143 83z" fill="#08111f" fill-opacity=".72"
+                    stroke="#ff9c6a" stroke-opacity=".6"/>
+              <path d="m28 158 160 91v-31L28 127z" fill="#843d4b" fill-opacity=".78"/>
+              <path d="m188 249 143-83v-31l-143 83z" fill="url(#portal-side)"/>
+              <path d="m51 117 126-73 132 75-126 73z" fill="url(#portal-top)"
+                    stroke="#ffd19b" stroke-opacity=".8"/>
+              <path d="m183 192 126-73v36l-126 73z" fill="url(#portal-side)"/>
+              <path d="m51 117 132 75v36L51 153z" fill="#803d4b" fill-opacity=".9"/>
+              <path d="m74 103 104-60 105 60-104 60z" fill="url(#portal-card)"
+                    stroke="#ffb67a" stroke-opacity=".72"/>
+              <path d="m179 163 104-60v22l-104 60z" fill="#12263c"
+                    stroke="#ff8d66" stroke-opacity=".64"/>
+              <path d="m74 103 105 60v22L74 125z" fill="#1b3148"/>
+              <path d="M160 91c9-5 20-5 29 0v15c0 12-8 22-18 27-11-5-18-15-18-27V91l7-4z"
+                    fill="#ffb56f" fill-opacity=".18" stroke="#ffd494" stroke-width="2"/>
+              <path d="m164 105 5 5 10-12" fill="none" stroke="#ffd494" stroke-linecap="round"
+                    stroke-linejoin="round" stroke-width="2.5"/>
+              <path d="m98 112 31-18m-20 29 44-25m-35 33 32-18" fill="none"
+                    stroke="#ffad75" stroke-linecap="round" stroke-opacity=".8" stroke-width="3"/>
+              <circle cx="293" cy="59" r="5" fill="#ffc77b"/>
+              <circle cx="310" cy="49" r="2.5" fill="#ff7863"/>
+              <path d="m275 52 13-8" stroke="#ffb67a" stroke-opacity=".65"/>
+            </svg>
+          </div>
           <div class="portal-hero-inner">
             <div class="portal-greet">
               <h2 id="greet-title">Welcome back</h2>
@@ -289,6 +503,70 @@
         </div>
 
         <div class="card profile-card">
+          <h3>Sign-in and recovery methods</h3>
+          <p class="muted">Link another email address or mobile number after verifying its one-time code.</p>
+          <div class="profile-details">
+            <div><span>Email</span><strong id="profile-link-email">Checking…</strong></div>
+            <div><span>Mobile</span><strong id="profile-link-phone">Checking…</strong></div>
+          </div>
+          <div id="profile-link-form" class="profile-link-form">
+            <div class="grid-2">
+              <label class="field"><span>Method to add</span>
+                <select id="profile-link-channel">
+                  <option value="email">Email</option>
+                  <option value="sms">Mobile number</option>
+                </select>
+              </label>
+              <label class="field"><span id="profile-link-label">Email address</span>
+                <input id="profile-link-destination" type="email" autocomplete="email"
+                       placeholder="you@example.com"></label>
+            </div>
+            <button class="btn small" id="btn-profile-link-send">Send verification code</button>
+            <div id="profile-link-verify" hidden>
+              <label class="field"><span>6-digit verification code</span>
+                <input id="profile-link-code" inputmode="numeric" autocomplete="one-time-code"
+                       maxlength="6" placeholder="000000"></label>
+              <div class="row">
+                <button class="btn primary small" id="btn-profile-link-verify">Verify and link</button>
+                <button class="btn small" id="btn-profile-link-cancel">Use a different address</button>
+              </div>
+            </div>
+            <p class="muted" id="profile-link-note" role="status" aria-live="polite"></p>
+          </div>
+          <p id="profile-link-complete" class="muted" hidden>Both sign-in methods are linked to this account.</p>
+        </div>
+
+        <div class="card profile-card">
+          <h3>Security-question sign-in</h3>
+          <p class="muted">Set a question and a unique answer to sign in without receiving a code. Security answers are weaker than OTP; avoid public facts and use an invented answer or private phrase.</p>
+          <p class="muted" id="profile-security-state" role="status" aria-live="polite">
+            Checking security-question setup…
+          </p>
+          <label class="field"><span>Security question</span>
+            <select id="profile-security-question">
+              <option value="">Choose a question</option>
+            </select>
+          </label>
+          <label class="field"><span>Private answer (at least 8 characters)</span>
+            <input type="password" id="profile-security-answer" autocomplete="new-password"
+                   minlength="8" maxlength="256" placeholder="Use a unique answer"></label>
+          <label class="field"><span>Confirm answer</span>
+            <input type="password" id="profile-security-confirm" autocomplete="new-password"
+                   minlength="8" maxlength="256" placeholder="Enter the answer again"></label>
+          <button type="button" class="btn small" id="btn-save-security-question">
+            Save security question
+          </button>
+        </div>
+
+        <div class="card profile-card">
+          <div class="set-head">
+            <div><h3>Active sessions</h3><p class="muted" id="profile-session-summary">Checking sessions…</p></div>
+            <button class="btn small danger" id="btn-profile-logout-all">Sign out everywhere</button>
+          </div>
+          <div id="profile-sessions" class="profile-sessions"></div>
+        </div>
+
+        <div class="card profile-card">
           <div class="set-head">
             <div><h3>24/7 monitoring</h3><p class="muted">Start or stop the watchers you enabled in Settings.</p></div>
             <label class="switch" aria-label="Turn 24/7 monitoring on or off">
@@ -299,9 +577,11 @@
         </div>
 
         <div class="card profile-card">
-          <h3>Sign-in text messages</h3>
-          <p id="profile-sms-status" class="muted">Checking SMS configuration…</p>
-          <button class="btn small" data-goto="settings">SMS setup instructions</button>
+          <h3>Privacy permissions</h3>
+          <p class="muted">Choose which local sources PhantomGuard may monitor.</p>
+          <button class="btn small" data-goto="scan" data-scroll-to="#scan-permissions">
+            Manage permissions
+          </button>
         </div>
       </section>
 
@@ -319,7 +599,7 @@
         </div>
 
         <div class="tab-panel" data-panel="text">
-          <div class="card">
+          <div class="card" id="text-scan-card">
             <h3>Message / email</h3>
             <textarea id="in-text" rows="11" placeholder="Paste the suspicious email, SMS or chat message here…"></textarea>
             <div class="row">
@@ -332,6 +612,20 @@
               </div>
               <button class="btn primary" id="btn-scan-text">Analyse text</button>
             </div>
+          </div>
+          <div class="card" id="document-scan-card" hidden>
+            <h3>Document Scanner</h3>
+            <p class="muted">Choose a text-based document. PhantomGuard scans the document text for manipulation and unsafe links; it does not execute or open the file.</p>
+            <label class="field"><span>Supported formats: TXT, EML, MD, CSV, HTML (up to 50,000 characters are analysed)</span>
+              <input type="file" id="document-file" accept=".txt,.eml,.md,.csv,.html,.htm,text/plain,text/html,text/csv,message/rfc822"></label>
+            <button class="btn primary" id="btn-scan-document" type="button" disabled>Analyse document</button>
+          </div>
+          <div class="card" id="url-scan-card" hidden>
+            <h3>Website &amp; URL Scanner</h3>
+            <p class="muted">Checks the URL text for suspicious link indicators without opening or visiting the website.</p>
+            <label class="field"><span>Website URL</span>
+              <input type="url" id="url-scan-input" inputmode="url" placeholder="https://example.com"></label>
+            <button class="btn primary" id="btn-scan-url" type="button">Check URL</button>
           </div>
         </div>
 
@@ -384,47 +678,154 @@
         </div>
 
         <div id="scan-result"></div>
+
+        <section class="card scan-permissions-card" id="scan-permissions"
+                 aria-labelledby="scan-permissions-title">
+          <div class="section-title-row">
+            <div>
+              <span class="section-kicker">YOUR PRIVACY CONTROLS</span>
+              <h3 id="scan-permissions-title">Monitoring permissions</h3>
+            </div>
+            <span class="muted" id="scan-permission-summary">Checking guard status…</span>
+          </div>
+          <p class="muted">
+            Select the guards you permit. Saving starts the selected guards immediately;
+            unselected sources stay off. Inbox Guard also needs valid IMAP details in Settings.
+          </p>
+          <div class="guard-permission-list">
+            <label class="guard-permission-option" for="scan-permission-clipboard">
+              <span class="guard-permission-choice">
+                <input type="checkbox" id="scan-permission-clipboard">
+                <strong>Clipboard Guard</strong>
+              </span>
+              <span class="guard-permission-state" id="scan-permission-state-clipboard">
+                Checking…
+              </span>
+              <small>Scans text copied to your clipboard.</small>
+            </label>
+            <label class="guard-permission-option" for="scan-permission-folders">
+              <span class="guard-permission-choice">
+                <input type="checkbox" id="scan-permission-folders">
+                <strong>Folder Guard</strong>
+              </span>
+              <span class="guard-permission-state" id="scan-permission-state-folder">
+                Checking…
+              </span>
+              <small>Scans new files in the folders configured in Settings.</small>
+            </label>
+            <label class="guard-permission-option" for="scan-permission-inbox">
+              <span class="guard-permission-choice">
+                <input type="checkbox" id="scan-permission-inbox">
+                <strong>Inbox Guard</strong>
+              </span>
+              <span class="guard-permission-state" id="scan-permission-state-email">
+                Checking…
+              </span>
+              <small>Scans new mail in your configured IMAP mailbox.</small>
+            </label>
+          </div>
+          <div class="scan-permission-actions">
+            <button class="btn primary" id="btn-save-scan-permissions" type="button" disabled>
+              Select at least one guard
+            </button>
+            <button class="btn danger" id="btn-revoke-scan-permissions" type="button">
+              Stop and revoke all permissions
+            </button>
+          </div>
+          <p class="muted scan-permission-message" id="scan-permission-message"
+             role="status" aria-live="polite"></p>
+        </section>
       </section>
 
       <!-- ============ LIVE ============ -->
       <section class="view" data-view="live" hidden>
         <header class="view-head">
-          <div><h2>Live Monitor</h2><p>What the protection agent is watching right now.</p></div>
+          <div><h2>Live Monitoring</h2><p>Choose when your permitted watchers are active.</p></div>
           <div class="conn" id="conn-state"><span class="dot"></span><span>connecting</span></div>
         </header>
 
-        <div class="split radar-split">
-          <div class="card radar-card">
-            <h3>Protection radar</h3>
-            <div id="radar-host" class="radar-host"></div>
-            <div class="radar-legend" id="radar-legend"></div>
+        <div class="card live-control-card">
+          <div class="live-control-copy">
+            <span class="section-kicker">BACKGROUND PROTECTION</span>
+            <strong id="live-monitor-state">Checking monitoring status…</strong>
+            <p class="muted" id="live-monitor-note">Only sources you explicitly enable and permit can be monitored.</p>
           </div>
-          <div class="card">
-            <h3>Watchers</h3>
-            <div id="watcher-list" class="watcher-list"></div>
-            <button class="btn small block" data-goto="settings">Configure watchers</button>
+          <div class="live-control-actions">
+            <button class="btn primary" id="live-monitor-on" type="button">
+              Turn on monitoring
+            </button>
+            <button class="btn danger" id="live-monitor-off" type="button" hidden>
+              Turn off monitoring
+            </button>
+            <button class="btn small" data-goto="scan" data-scroll-to="#scan-permissions">
+              Manage permissions
+            </button>
+            <button class="btn small" data-goto="settings">Manage sources</button>
           </div>
         </div>
 
         <div class="card">
-          <h3>Live event stream</h3>
-          <div id="live-feed" class="feed"><div class="muted pad">Waiting for events…</div></div>
+          <div class="section-title-row">
+            <div><span class="section-kicker">YOUR SOURCES</span><h3>Watcher status</h3></div>
+            <a class="text-link" href="#history" data-route="history">View combined history <span aria-hidden="true">↗</span></a>
+          </div>
+          <div id="watcher-list" class="watcher-list watcher-grid"></div>
         </div>
+
+        <section class="card live-alert-card" id="live-threat-alerts" aria-labelledby="live-threat-alerts-title">
+          <div class="section-title-row">
+            <div><span class="section-kicker">RECORDED THREATS</span><h3 id="live-threat-alerts-title">Real-time threat alerts</h3></div>
+            <span class="muted">Alerts from the last 3 days of monitoring activity</span>
+          </div>
+          <div id="live-threat-alert-list" class="activity-timeline"></div>
+        </section>
+
+        <section class="card live-history-card" aria-labelledby="live-history-title">
+          <div class="section-title-row">
+            <div>
+              <span class="section-kicker">RECENT ACTIVITY · LAST 3 DAYS</span>
+              <h3 id="live-history-title">Live monitoring history</h3>
+            </div>
+            <div class="live-history-actions">
+              <select id="live-history-source" aria-label="Filter history by guard">
+                <option value="">All guards</option>
+                <option value="clipboard">Clipboard Guard</option>
+                <option value="folder">Folder Guard</option>
+                <option value="email">Inbox Guard</option>
+              </select>
+              <button class="text-link" type="button" data-goto="history">
+                Full activity history <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </div>
+          <div id="live-history-list" class="activity-timeline"></div>
+        </section>
       </section>
 
       <!-- ============ HISTORY ============ -->
       <section class="view" data-view="history" hidden>
         <header class="view-head">
-          <div><h2>History</h2><p>Every scan on your account, and the verdicts you have confirmed.</p></div>
+          <div><h2>Activity History</h2><p>Scans and live-monitoring events from the last 3 days, with their recorded times.</p></div>
           <div class="filters">
+            <select id="f-kind" aria-label="Activity type">
+              <option value="all">All activity</option><option value="scans">Scans</option>
+              <option value="monitoring">Monitoring</option></select>
             <select id="f-level"><option value="">All levels</option><option value="high">High risk</option>
               <option value="medium">Suspicious</option><option value="low">Low risk</option></select>
             <select id="f-source"><option value="">All sources</option><option value="manual">Manual</option>
               <option value="clipboard">Clipboard</option><option value="folder">Folder</option>
               <option value="email">Email</option></select>
+            <input id="history-search" type="search" aria-label="Search activity history"
+                   placeholder="Search activity">
           </div>
         </header>
-        <div class="card"><div id="history-list" class="scan-list"></div></div>
+        <div class="card">
+          <div id="history-list" class="activity-timeline" aria-live="polite"></div>
+          <div class="history-pagination">
+            <span class="muted" id="history-count" role="status"></span>
+            <button class="btn small" id="history-more" type="button" hidden>Show more activity</button>
+          </div>
+        </div>
       </section>
 
       <!-- ============ ANALYTICS ============ -->
@@ -433,12 +834,77 @@
           <div><h2>Analytics</h2><p>What is being detected, and how the system is performing.</p></div>
         </header>
         <div class="grid-4" id="an-kpi"></div>
-        <div class="card"><h3>Detections over the last 14 days</h3><div id="chart-daily" class="chart"></div></div>
+        <div class="card"><h3>Daily scans and high-risk results · last 14 days</h3><div id="chart-daily" class="chart"></div></div>
         <div class="split">
           <div class="card"><h3>Top manipulation techniques</h3><div id="chart-tech" class="chart"></div></div>
           <div class="card"><h3>By channel</h3><div id="chart-source" class="chart"></div></div>
         </div>
         <div class="card"><h3>Model performance</h3><div id="model-metrics" class="metric-grid"></div></div>
+      </section>
+
+      <!-- ============ THREAT INTELLIGENCE ============ -->
+      <section class="view" data-view="intelligence" hidden>
+        <header class="view-head">
+          <div><h2>AI Threat Intelligence</h2><p>Understand common social-engineering patterns and practical ways to verify them.</p></div>
+        </header>
+        <div class="card intelligence-notice" role="note">
+          <strong>General security guidance — not a live threat feed</strong>
+          <p class="muted">No external threat-intelligence source is connected. The information below describes common scam patterns and is not a claim about current incidents or real-time trends.</p>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Phishing and impersonation</h3>
+            <p class="muted">Messages may imitate banks, delivery companies, employers, or support teams. Watch for look-alike web addresses, unexpected sign-in links, and requests for passwords or one-time codes.</p>
+            <p><strong>Safer response:</strong> open the official app or type the known website address yourself; do not use the message link.</p>
+          </article>
+          <article class="card">
+            <h3>Urgent payment and secrecy requests</h3>
+            <p class="muted">A caller or message may pressure you to transfer money, change payment details, buy gift cards, or keep a request secret.</p>
+            <p><strong>Safer response:</strong> pause and confirm the request with the person using a saved number or a separate trusted channel.</p>
+          </article>
+          <article class="card">
+            <h3>Voice-cloning scams</h3>
+            <p class="muted">A short recording or generated voice can sound familiar. Recognizing a voice alone does not prove who is speaking.</p>
+            <p><strong>Safer response:</strong> call back on a known number and use a private verification phrase for urgent requests.</p>
+          </article>
+          <article class="card">
+            <h3>Edited video and deepfakes</h3>
+            <p class="muted">A video call or clip can be altered, replayed, or taken out of context. Visual realism is not identity verification.</p>
+            <p><strong>Safer response:</strong> confirm important instructions out of band and follow your organisation's approval process.</p>
+          </article>
+        </div>
+        <div class="card">
+          <h3>Quick verification checklist</h3>
+          <ol class="steps">
+            <li>Stop before sharing a password, security code, payment, or private file.</li>
+            <li>Check the request through an app, website, or phone number you already trust.</li>
+            <li>Ask a second person to verify high-impact requests.</li>
+            <li>Use the scanner for suspicious content and review the indicators, not only the score.</li>
+          </ol>
+          <button class="btn small" type="button" data-goto="text-message-detection">Check a suspicious message</button>
+        </div>
+      </section>
+
+      <!-- ============ THREAT REPORTS ============ -->
+      <section class="view" data-view="reports" hidden>
+        <header class="view-head">
+          <div><h2>Threat Reports</h2><p>Prepare a printable report from one of your saved scan results.</p></div>
+        </header>
+        <div class="card">
+          <h3>Select a saved scan</h3>
+          <p class="muted">Reports use actual saved scan results for your account. Choose a scan, review the report, then use your browser's print dialog to save it as a PDF.</p>
+          <div class="report-controls">
+            <label class="field"><span>Scan history</span>
+              <select id="report-scan-select" aria-label="Choose a scan to report">
+                <option value="">Loading your scans…</option>
+              </select>
+            </label>
+            <button class="btn primary" id="btn-prepare-report" type="button" disabled>Prepare report</button>
+            <button class="btn" id="btn-print-report" type="button" disabled>Print / Save as PDF</button>
+          </div>
+          <p class="muted" id="report-status" role="status" aria-live="polite"></p>
+        </div>
+        <div id="report-preview" aria-live="polite"></div>
       </section>
 
       <!-- ============ LEARNING ============ -->
@@ -448,6 +914,48 @@
           <button class="btn primary small" id="btn-learn">Run learning cycle now</button>
         </header>
         <div class="grid-4" id="learn-kpi"></div>
+        <section class="card learning-library" aria-labelledby="learning-library-title">
+          <div class="section-title-row">
+            <div><span class="section-kicker">LEARN THE SIGNALS</span><h3 id="learning-library-title">Security learning paths</h3></div>
+            <span class="muted">Open a topic to explore</span>
+          </div>
+          <div class="learning-grid">
+            <details class="learning-module">
+              <summary><span class="learning-number">01</span><span><strong>Message manipulation</strong><small>Spot pressure, impersonation, and suspicious links</small></span></summary>
+              <div class="learning-module-body">
+                <p>Pause when a message creates urgency, secrecy, or fear of losing access.</p>
+                <ul><li>Check the sender using a trusted contact method.</li><li>Inspect the real link destination before opening it.</li><li>Never share passwords, one-time codes, or payment details in response.</li></ul>
+              </div>
+            </details>
+            <details class="learning-module">
+              <summary><span class="learning-number">02</span><span><strong>Voice and video trust</strong><small>Verify requests that sound or look familiar</small></span></summary>
+              <div class="learning-module-body">
+                <p>Cloned voices and edited video can imitate a real person, especially during urgent requests.</p>
+                <ul><li>Call back using a number you already trust.</li><li>Agree on a private verification phrase with close contacts.</li><li>Confirm money or account changes through a second channel.</li></ul>
+              </div>
+            </details>
+            <details class="learning-module">
+              <summary><span class="learning-number">03</span><span><strong>Safer decisions</strong><small>Build a simple pause-and-check routine</small></span></summary>
+              <div class="learning-module-body">
+                <p>A short pause gives you time to verify a request before acting on it.</p>
+                <ul><li>Stop and identify what the sender wants you to do.</li><li>Verify through an official app, website, or known contact.</li><li>Report suspicious content and keep a record of what happened.</li></ul>
+              </div>
+            </details>
+          </div>
+        </section>
+        <section class="card learning-quiz" id="learning-quiz" aria-labelledby="learning-quiz-title">
+          <div class="section-title-row">
+            <div><span class="section-kicker">QUICK PRACTICE</span><h3 id="learning-quiz-title">A familiar voice asks for an urgent transfer. What is the safest next step?</h3></div>
+            <span class="quiz-mark" aria-hidden="true">?</span>
+          </div>
+          <div class="quiz-options">
+            <button class="quiz-choice" type="button" data-quiz-correct="false">Send it now because you recognize the voice</button>
+            <button class="quiz-choice" type="button" data-quiz-correct="true">Call the person back using a number you already trust</button>
+            <button class="quiz-choice" type="button" data-quiz-correct="false">Reply and ask them to confirm the new account details</button>
+          </div>
+          <p class="quiz-feedback muted" id="quiz-feedback" role="status" aria-live="polite">Choose an answer to see why verification matters.</p>
+          <button class="btn small" id="btn-quiz-retry" type="button" hidden>Try again</button>
+        </section>
         <div class="split">
           <div class="card">
             <h3>SEPS fusion weights</h3>
@@ -466,6 +974,49 @@
           </div>
         </div>
         <div class="card"><h3>Training history</h3><div id="runs-list" class="runs"></div></div>
+        <section class="card learning-scan-history" aria-labelledby="learning-scan-history-title">
+          <div class="section-title-row">
+            <div>
+              <span class="section-kicker">YOUR RECENT CHECKS</span>
+              <h3 id="learning-scan-history-title">Scanning history</h3>
+            </div>
+            <button class="text-link" type="button" data-goto="history">
+              View full history <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <div id="learning-scan-history" class="activity-timeline"></div>
+        </section>
+      </section>
+
+      <!-- ============ HELP & SUPPORT ============ -->
+      <section class="view" data-view="support" hidden>
+        <header class="view-head">
+          <div><h2>Help &amp; Support</h2><p>Simple answers for using scans, monitoring, history, and your account.</p></div>
+          <button class="btn primary small" id="btn-support-guide" type="button">Ask website Q&amp;A</button>
+        </header>
+        <section class="card">
+          <h3>Common questions</h3>
+          <div class="support-faq">
+            <details><summary>What does a scan score mean?</summary>
+              <p class="muted">The score is an estimate from the available detection layers. Read the listed indicators and recommendation, then verify important requests through a trusted channel. A low score is not a guarantee of safety.</p></details>
+            <details><summary>Why is my scan history changing?</summary>
+              <p class="muted">Live monitoring can add entries as it scans new items. Use search and filters to narrow the list; opening a scan shows the saved report for that result.</p></details>
+            <details><summary>Why is a monitoring guard not starting?</summary>
+              <p class="muted">Check that you granted permission for that source, enabled it in Settings, and supplied the required source configuration. Inbox Guard needs working IMAP settings.</p></details>
+            <details><summary>Does the URL scanner visit a website?</summary>
+              <p class="muted">No. It analyses the URL text for suspicious indicators and does not open the link.</p></details>
+            <details><summary>How can I ask a question about this website?</summary>
+              <p class="muted">Open the website Q&amp;A guide. It answers PhantomGuard usage questions; use the scan pages to analyse suspicious content.</p></details>
+          </div>
+        </section>
+        <section class="card">
+          <h3>Quick help</h3>
+          <div class="support-actions">
+            <button class="btn small" type="button" data-goto="scan-history">Open scan history</button>
+            <button class="btn small" type="button" data-goto="settings-privacy">Review settings and privacy</button>
+            <button class="btn small" type="button" data-goto="live-center">Check monitoring status</button>
+          </div>
+        </section>
       </section>
 
       <!-- ============ SETTINGS ============ -->
@@ -477,36 +1028,13 @@
 
         <div class="card permission-card" id="permission-card"></div>
 
-        <div class="card" id="settings-sms-card">
-          <h3>SMS sign-in delivery</h3>
-          <p id="settings-sms-status" class="muted">Checking SMS configuration…</p>
-          <p class="muted">Fast2SMS needs <code>PG_SMS_PROVIDER=fast2sms</code>,
-            <code>PG_FAST2SMS_KEY</code>, and <code>PG_FAST2SMS_OTP_ID</code> in the
-            backend environment. Create an approved Smart OTP template in Fast2SMS first.
-            Never share the API key in chat or app forms.</p>
-        </div>
-
-        <div class="card" id="keys-card">
-          <div class="set-head"><h3>AI Assistant - your API keys</h3>
-            <span class="enc-badge" id="enc-badge"></span></div>
-          <p class="muted">The assistant runs on <b>your own</b> provider key. PhantomGuard
-             never ships a key and never proxies your requests - your key is encrypted on
-             this device and used only for your own conversations. Detection itself does
-             not need any of this; it is for the assistant only.</p>
-
-          <div id="keys-list" class="keys-list"></div>
-
-          <div class="key-form">
-            <label class="field"><span id="key-secret-label">API key</span>
-              <input type="password" id="key-secret" placeholder="paste your key"
-                     autocomplete="off" spellcheck="false"></label>
-            <div class="key-hint" id="key-hint"></div>
-            <div class="row">
-              <button class="btn small" id="btn-test-key">Test without saving</button>
-              <button class="btn primary small" id="btn-save-key">Verify &amp; save</button>
-            </div>
-            <div class="key-result" id="key-result" hidden></div>
+        <div class="card profile-card monitor-control-card">
+          <div class="set-head">
+            <div><h3>24/7 monitoring</h3><p class="muted" id="settings-monitor-note">Checking protection status…</p></div>
+            <label class="switch" aria-label="Turn 24/7 monitoring on or off from Settings">
+              <input type="checkbox" id="settings-monitor-toggle"><span></span></label>
           </div>
+          <strong id="settings-monitor-state">Checking monitoring status…</strong>
         </div>
 
         <div class="card">
@@ -575,10 +1103,14 @@
     <a href="#live" data-route="live"><span class="bottom-nav-mark">24/7</span><span>Monitor</span></a>
     <a href="#settings" data-route="settings"><span class="bottom-nav-mark">SET</span><span>Settings</span></a>
     <a href="#scan" data-route="scan"><span class="bottom-nav-mark">SCAN</span><span>Scan</span></a>
+    <button id="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="sidebar">
+      <span class="bottom-nav-mark">MORE</span><span>More</span>
+    </button>
   </nav>
 </div>
 
 <div id="toast-host"></div>
+<section id="report-print-sheet" hidden aria-hidden="true"></section>
 
 <footer class="app-footer">
   <span>PhantomGuard</span>

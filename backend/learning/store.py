@@ -25,6 +25,17 @@ from typing import Any
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PATH = os.environ.get("PG_DB", os.path.join(HERE, "..", "storage", "phantomguard.db"))
 DB_PATH = os.path.abspath(DB_PATH)
+HISTORY_RETENTION_SECONDS = 3 * 24 * 60 * 60
+
+
+def history_cutoff(now: float | None = None) -> float:
+    return (time.time() if now is None else now) - HISTORY_RETENTION_SECONDS
+
+
+def retained_history_since(since: float | None = None,
+                           now: float | None = None) -> float:
+    cutoff = history_cutoff(now)
+    return max(cutoff, cutoff if since is None else since)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scans (
@@ -181,13 +192,17 @@ def get_scan(scan_id: str) -> dict | None:
 
 
 def list_scans(limit: int = 50, offset: int = 0, level: str | None = None,
-               source: str | None = None, user_id: str | None = None) -> list[dict]:
-    """user_id=None returns every scan; pass one to scope to that account."""
+               source: str | None = None, user_id: str | None = None,
+               since: float | None = None) -> list[dict]:
+    """List scans, optionally scoped by owner and creation time."""
     q = "SELECT * FROM scans"
     where, args = [], []
     if user_id:
         where.append("user_id=?")
         args.append(user_id)
+    if since is not None:
+        where.append("created_at >= ?")
+        args.append(since)
     if level:
         where.append("level=?")
         args.append(level)
@@ -284,8 +299,8 @@ def record_event(kind: str, message: str, *, watcher: str | None = None,
 
 def list_events(limit: int = 100, since: float | None = None) -> list[dict]:
     q, args = "SELECT * FROM events", []
-    if since:
-        q += " WHERE created_at > ?"
+    if since is not None:
+        q += " WHERE created_at >= ?"
         args.append(since)
     q += " ORDER BY created_at DESC LIMIT ?"
     args.append(limit)

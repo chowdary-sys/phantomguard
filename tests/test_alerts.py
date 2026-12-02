@@ -193,6 +193,18 @@ def test_toast_escaping() -> None:
           "body round-trips to exactly the original")
 
 
+def test_alert_preview_shows_score_before_title() -> None:
+    from monitor import notify
+
+    with patch.object(notify, "should_alert", return_value=True), \
+            patch.object(notify, "notify") as desktop, \
+            patch.object(notify.threading, "Thread"):
+        notify.scam_alert("high", "HIGH RISK", 79.5, "folder", "index.html")
+
+    check(desktop.call_args.args[1] == "SEPS 79.5/100 · folder\nindex.html",
+          "desktop alert preview exposes the actual score and source")
+
+
 def main() -> int:
     print("PhantomGuard - alert plumbing checks")
     test_env_parsing()
@@ -200,6 +212,7 @@ def main() -> int:
     test_smtp_configuration()
     test_smtp_failure_diagnostics()
     test_toast_escaping()
+    test_alert_preview_shows_score_before_title()
 
     failed = [label for ok, label in results if not ok]
     print(f"\n  {len(results) - len(failed)}/{len(results)} passed")

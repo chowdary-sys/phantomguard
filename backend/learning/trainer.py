@@ -39,6 +39,7 @@ MODEL_PATH = os.path.join(HERE, "models", "text_model.joblib")
 METRICS_PATH = os.path.join(HERE, "models", "text_metrics.json")
 
 MIN_TEXT_SAMPLES = int(os.environ.get("PG_MIN_TEXT_SAMPLES", "25"))
+MIN_FEEDBACK_PER_CLASS = 5
 MIN_FUSION_SAMPLES = int(os.environ.get("PG_MIN_FUSION_SAMPLES", "30"))
 METRICS_EVALUATION_VERSION = 2
 
@@ -80,7 +81,8 @@ def _split_text_training_data(
 
 def _feedback_text_rows() -> list[tuple[str, int, str]]:
     """Confirmed text samples pulled out of the scan payloads."""
-    rows = []
+    unique: dict[str, tuple[str, int, str]] = {}
+    conflicting: set[str] = set()
     for fb in store.feedback_training_set():
         payload = fb.get("payload") or {}
         text = (payload.get("input_text")
@@ -89,8 +91,17 @@ def _feedback_text_rows() -> list[tuple[str, int, str]]:
         text = (text or "").strip()
         if len(text) < 25:
             continue
-        rows.append((text, 1 if fb["verdict"] == "scam" else 0, fb["fid"]))
-    return rows
+        key = _text_eval_key(text)
+        if key in conflicting:
+            continue
+        label = 1 if fb["verdict"] == "scam" else 0
+        previous = unique.get(key)
+        if previous and previous[1] != label:
+            unique.pop(key)
+            conflicting.add(key)
+        elif previous is None:
+            unique[key] = (text, label, fb["fid"])
+    return list(unique.values())
 
 
 def _write_feedback_corpus(rows: list[tuple[str, int, str]]) -> None:
@@ -109,6 +120,20 @@ def _write_feedback_corpus(rows: list[tuple[str, int, str]]) -> None:
 def retrain_text(force: bool = False) -> dict[str, Any]:
     """Refit the text classifier on base corpus + confirmed feedback."""
     rows = _feedback_text_rows()
+    if rows:
+        class_counts = {
+            label: sum(row[1] == label for row in rows)
+            for label in (0, 1)
+        }
+        if any(count < MIN_FEEDBACK_PER_CLASS for count in class_counts.values()):
+            return {
+                "status": "skipped",
+                "reason": (
+                    f"need at least {MIN_FEEDBACK_PER_CLASS} unique confirmed "
+                    f"scam and safe examples; have {class_counts[1]} scam and "
+                    f"{class_counts[0]} safe"
+                ),
+            }
     if not force and len(rows) < MIN_TEXT_SAMPLES:
         return {"status": "skipped",
                 "reason": f"only {len(rows)} confirmed text samples "

@@ -9,12 +9,17 @@ const Scenes = (() => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scenes = [];
   let rafId = null, lastT = 0;
+  let scrollingUntil = 0;
+
+  addEventListener('scroll', () => {
+    scrollingUntil = performance.now() + 180;
+  }, { passive: true });
 
   function loop(t) {
     rafId = requestAnimationFrame(loop);
     const dt = Math.min((t - lastT) / 1000, 0.1);
     lastT = t;
-    if (document.hidden) return;
+    if (document.hidden || t < scrollingUntil) return;
     for (const s of scenes) {
       if (s.visible && s.tick) { try { s.tick(dt, t / 1000); } catch (_) {} }
     }

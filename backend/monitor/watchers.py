@@ -67,7 +67,11 @@ class BaseWatcher(threading.Thread):
         raise NotImplementedError
 
     def stop(self) -> None:
+        was_running = self.is_alive() and not self._stop.is_set()
         self._stop.set()
+        if was_running:
+            store.record_event("watcher_stop", f"{self.label} stopped",
+                               watcher=self.name_key)
 
     def sleep(self, seconds: float) -> bool:
         """Returns True when it is time to shut down."""
@@ -196,8 +200,17 @@ class FolderWatcher(BaseWatcher):
                                  for p in self.config.get("paths", [])]
         self.interval = float(self.config.get("interval_sec", 5.0))
         self.max_mb = float(self.config.get("max_file_mb", 120))
-        self._known: dict[str, float] = {}
+        self._known: dict[str, tuple[int, int]] = {}
+        self._content_hashes: dict[str, str] = {}
         self._primed = False
+
+    @staticmethod
+    def _content_hash(path: str) -> str:
+        digest = hashlib.sha256()
+        with open(path, "rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
 
     def _iter_files(self):
         for root_path in self.paths:
@@ -225,8 +238,9 @@ class FolderWatcher(BaseWatcher):
                 except OSError:
                     continue
                 prev = self._known.get(path)
-                self._known[path] = st.st_mtime
-                if not self._primed or prev == st.st_mtime:
+                signature = (st.st_mtime_ns, st.st_size)
+                self._known[path] = signature
+                if not self._primed or prev == signature:
                     continue
                 if st.st_size > self.max_mb * 1e6 or st.st_size < 32:
                     continue
@@ -235,16 +249,28 @@ class FolderWatcher(BaseWatcher):
                 # wait for the write to settle before reading
                 time.sleep(1.0)
                 try:
-                    if os.stat(path).st_mtime != st.st_mtime:
-                        self._known[path] = os.stat(path).st_mtime
+                    current = os.stat(path)
+                    if (current.st_mtime_ns, current.st_size) != signature:
+                        self._known[path] = (current.st_mtime_ns, current.st_size)
                         continue
                 except OSError:
+                    continue
+                try:
+                    digest = self._content_hash(path)
+                    current = os.stat(path)
+                except OSError:
+                    continue
+                if (current.st_mtime_ns, current.st_size) != signature:
+                    self._known[path] = (current.st_mtime_ns, current.st_size)
+                    continue
+                if self._content_hashes.get(path) == digest:
                     continue
                 bus.publish("activity", {"watcher": self.name_key,
                                          "message": f"Scanning {os.path.basename(path)}"})
                 try:
-                    self.handle_result(scan_file(path, source="folder",
-                                                 user_id=owner_user_id()))
+                    result = scan_file(path, source="folder", user_id=owner_user_id())
+                    self._content_hashes[path] = digest
+                    self.handle_result(result)
                 except Exception as exc:
                     store.record_event("watcher_error",
                                        f"Folder scan failed for {os.path.basename(path)}: {exc}",
